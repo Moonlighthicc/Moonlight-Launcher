@@ -168,8 +168,7 @@
                         showErrorParsed(error);
                 }
         }
-        // Fit the download label immediately instead of clipping it during a width animation.
-        const resizeDuration = $derived(buttonDownloading ? 0 : animDuration(220));
+        const resizeDuration = $derived(animDuration(220));
 
         const statusLabel = $derived(
                 instance.status === "started"
@@ -348,7 +347,7 @@
                                         {:else}
                                                 <img
                                                         class="instance-icon"
-                                                        src={getDisplayIconSrc(instance.icon)}
+                                                        src={getDisplayIconSrc(instance.icon, instance.loader)}
                                                         alt={instance.name}
                                                         width="36"
                                                         height="36"
@@ -515,7 +514,7 @@
                         {:else}
                                 <img
                                         class="compact-icon"
-                                        src={getDisplayIconSrc(instance.icon)}
+                                        src={getDisplayIconSrc(instance.icon, instance.loader)}
                                         alt={instance.name}
                                         width="28"
                                         height="28"
@@ -873,6 +872,10 @@
                 display: flex;
         }
 
+        .downloading .launch-label {
+                padding-inline-end: 4ch;
+        }
+
         .download-border {
                 position: absolute;
                 inset: 0;
@@ -889,7 +892,9 @@
         }
 
         .download-percent {
-                flex: 0 0 4.5ch;
+                position: absolute;
+                inset-inline-end: 0;
+                inline-size: 4ch;
                 text-align: start;
                 font-variant-numeric: tabular-nums;
                 color: var(--accent);

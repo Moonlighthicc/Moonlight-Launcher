@@ -29,7 +29,7 @@
 	import { t } from "$lib/i18n";
 	import Icon from "$lib/icons/Icon.svelte";
 	import Loading from "$lib/icons/Loading.svelte";
-	import { getIconPath } from "$lib/icons/registry";
+	import { getLoaderLogo } from "$lib/icons/logos";
 	import IconPicker from "./IconPicker.svelte";
 	import VersionSelectorStep from "./VersionSelectorStep.svelte";
 	import { instanceVersionId } from "./availableVersions";
@@ -90,6 +90,7 @@
 	]);
 
 	let name = $state("");
+	let manualName = $state<string | null>(null);
 	let selectedIcon = $state<string | null>(null);
 	let customIconPath = $state<string | null>(null);
 
@@ -98,6 +99,16 @@
 	let selectedLoaderVersion = $state("");
 
 	const finalVersionId = $derived(instanceVersionId(selectedLoader, selectedMcVersion, selectedLoaderVersion));
+	const loaderNames: Record<string, string> = {
+		vanilla: "Minecraft", fabric: "Fabric", forge: "Forge", neoforge: "NeoForge",
+		quilt: "Quilt", optifine: "OptiFine", neo: "NeoForge",
+	};
+	const generatedName = $derived(selectedMcVersion ? [
+		loaderNames[selectedLoader] ?? selectedLoader,
+		selectedMcVersion,
+		selectedLoader === "vanilla" ? "" : selectedLoaderVersion,
+	].filter(Boolean).join(" ") : "");
+	const creationName = $derived(manualName ?? generatedName);
 
 	let loading = $state(false);
 	let modrinthBrowser = $state<ReturnType<typeof ModrinthModpackBrowser>>();
@@ -124,7 +135,7 @@
 	let nameMsg = $state<string | null>(null);
 
 	function validateName(): boolean {
-		const trimmed = name.trim();
+		const trimmed = creationName.trim();
 		if (!trimmed) {
 			nameMsg = "createInstance.emptyNameErr";
 			return false;
@@ -159,35 +170,6 @@
 		}
 	});
 
-	$effect(() => {
-		if (open && tab === "manual" && selectedLoader) {
-			const icon = selectIconForLoader(selectedLoader);
-			if (icon && !selectedIcon) {
-				selectedIcon = icon;
-			}
-		}
-	});
-
-	// ── Helpers ─────────────────────────────────────────────────────────────────
-	function selectIconForLoader(loader: string | null): string | null {
-		if (!loader) return null;
-		const l = loader.toLowerCase();
-		if (l === "fabric") return getIconPath("brand:fabric");
-		if (l === "forge") return getIconPath("brand:forge");
-		if (l === "neoforge" || l === "neo")
-			return getIconPath("brand:neoforged");
-		if (l === "quilt") return getIconPath("brand:vanilla");
-		if (l === "optifine") return getIconPath("brand:optifine");
-		return null;
-	}
-
-	function updateIconForLoader() {
-		const icon = selectIconForLoader(selectedLoader);
-		if (icon && !selectedIcon) {
-			selectedIcon = icon;
-		}
-	}
-
 	function handleIconUpload(filePath: string) {
 		customIconPath = filePath;
 		selectedIcon = filePath;
@@ -203,9 +185,9 @@
 		loading = true;
 		error = null;
 		const id = finalVersionId;
-		const instanceName = name.trim();
-		const icon = selectedIcon;
-		const customIcon = customIconPath;
+		const instanceName = creationName.trim();
+		const icon = selectedIcon ?? getLoaderLogo(selectedLoader);
+		const customIcon = selectedIcon === customIconPath ? customIconPath : null;
 		try {
 			if (!isVersionInstalled(id)) {
 				creatingVersion = id;
@@ -279,6 +261,7 @@
 	function resetState() {
 		creatingVersion = "";
 		name = "";
+		manualName = null;
 		selectedLoader = "vanilla";
 		selectedMcVersion = "";
 		selectedLoaderVersion = "";
@@ -316,11 +299,6 @@
 		reset();
 	}
 
-	$effect(() => {
-		if (open && tab === "manual") {
-			updateIconForLoader();
-		}
-	});
 </script>
 
 {#snippet manualFooter()}
@@ -339,7 +317,7 @@
 			onclick={handleManualCreate}
 			disabled={loading ||
 				versionLoading ||
-				!name.trim() ||
+				!creationName.trim() ||
 				!finalVersionId}
 		>
 			{#if loading}<Loading size={16} />{:else}<Icon name="nav:create" size={16} />{/if}
@@ -528,6 +506,7 @@
 						<div class="identity-row">
 							<IconPicker
 								bind:selectedIcon
+								fallbackIcon={getLoaderLogo(selectedLoader)}
 								disabled={loading}
 								onupload={handleIconUpload}
 								onselect={() => (customIconPath = null)}
@@ -545,9 +524,12 @@
 									placeholder={t(
 										"createInstance.customNamePlaceholder",
 									)}
-									bind:value={name}
+									value={creationName}
+									oninput={(event) => {
+										manualName = event.currentTarget.value;
+										nameMsg = null;
+									}}
 									disabled={loading}
-									oninput={() => (nameMsg = null)}
 									onkeydown={(e) =>
 										e.key === "Enter" &&
 										handleManualCreate()}

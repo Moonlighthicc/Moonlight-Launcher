@@ -4,6 +4,7 @@
 	import { launcherStore } from "$lib/state/state.svelte";
 	import CloseIcon from "$lib/icons/CloseIcon.svelte";
 	import { formatBytes } from "$lib/utils/formatBytes";
+	import TransferGraph from "./TransferGraph.svelte";
 
 	let {
 		version,
@@ -14,15 +15,12 @@
 		bytesCurrent = 0,
 		bytesTotal = 0,
 		speedBytesPerSecond = 0,
-		speedHistory = [],
-		name,
-		onRetry,
-		onDismiss,
 		currentItem = null,
 		itemProgress,
 		cancellable = true,
 		cancelling = false,
 		onCancel,
+		onRetry,
 	}: {
 		version: string;
 		overall: number;
@@ -32,15 +30,12 @@
 		bytesCurrent?: number;
 		bytesTotal?: number;
 		speedBytesPerSecond?: number;
-		speedHistory?: number[];
-		name?: string;
-		onRetry?: () => void;
-		onDismiss?: () => void;
 		currentItem?: string | null;
 		itemProgress?: { current: number; total: number };
 		cancellable?: boolean;
 		cancelling?: boolean;
 		onCancel?: () => void;
+		onRetry?: () => void;
 	} = $props();
 
 	const KIND_LABELS = [
@@ -74,7 +69,6 @@
 	}
 
 	const downloadLabel = $derived.by(() => {
-		if (name) return name;
 		if (version.startsWith("modpack-")) {
 			return (
 				instanceName(version.slice("modpack-".length)) ??
@@ -96,19 +90,13 @@
 		}
 		return version;
 	});
-	const speedBars = $derived.by(() => {
-		const peak = Math.max(1, ...speedHistory);
-		return speedHistory.map((speed) => 24 * speed / peak);
-	});
 </script>
 
 <div class="sd-item" class:done class:error>
-	{#if !done && speedHistory.some((speed) => speed > 0)}
-		<svg class="sd-speed-graph" viewBox="0 0 96 24" preserveAspectRatio="none" aria-hidden="true">
-			{#each speedBars as height, index}
-				<rect x={(24 - speedBars.length + index) * 4} y={24 - height} width="3" {height} />
-			{/each}
-		</svg>
+	{#if !done && !error && bytesTotal > 0}
+		<div class="sd-transfer-background" aria-hidden="true">
+			<TransferGraph bytesPerSecond={speedBytesPerSecond} />
+		</div>
 	{/if}
 	<div class="sd-item-header">
 		<span class="sd-item-left">
@@ -131,11 +119,7 @@
 		{:else}
 			<span class="sd-pct" class:done>{overall}%</span>
 		{/if}
-		{#if error && onDismiss}
-			<button type="button" class="sd-cancel" aria-label={t("common.close")} onclick={onDismiss}>
-				<CloseIcon size={10} />
-			</button>
-		{:else if !done && !cancelling && cancellable && onCancel}
+		{#if !done && (!error || onRetry) && !cancelling && cancellable && onCancel}
 			<button
 				type="button"
 				class="sd-cancel"
@@ -149,8 +133,11 @@
 	</div>
 	{#if error}
 		<div class="sd-error-msg">{error}</div>
-		{#if onRetry}
-			<button type="button" class="sd-retry" onclick={onRetry}>{t("common.retry")}</button>
+		{#if onRetry && !cancelling}
+			<button type="button" class="sd-retry" onclick={onRetry}>{t("downloadProgress.retry")}</button>
+		{/if}
+		{#if onRetry && bytesTotal > 0}
+			<div class="sd-transfer-meta">{formatBytes(Math.min(bytesCurrent, bytesTotal))} / {formatBytes(bytesTotal)}</div>
 		{/if}
 	{:else}
 		<div class="sd-progress-track">
@@ -160,16 +147,14 @@
 				style:width="{Math.min(100, Math.max(0, overall))}%"
 			></div>
 		</div>
-		{#if !done && (bytesCurrent > 0 || bytesTotal > 0 || speedHistory.length > 0 || currentItem || (itemProgress?.total ?? 0) > 0)}
+		{#if !done && (bytesTotal > 0 || currentItem || (itemProgress?.total ?? 0) > 0)}
 			<div class="sd-transfer-meta">
 				{#if bytesTotal > 0}
 					<span>{formatBytes(Math.min(Math.max(0, bytesCurrent), bytesTotal))} / {formatBytes(bytesTotal)}</span>
+					{#if speedBytesPerSecond > 0}<span>{formatSpeed(speedBytesPerSecond)}</span>{/if}
 				{:else if itemProgress && itemProgress.total > 0}
 					<span>{Math.min(itemProgress.current, itemProgress.total)} / {itemProgress.total}</span>
-				{:else if bytesCurrent > 0}
-					<span>{formatBytes(bytesCurrent)}</span>
 				{/if}
-				{#if speedHistory.length > 0}<span>{formatSpeed(speedBytesPerSecond)}</span>{/if}
 				{#if currentItem}
 					<span class="sd-current-file" title={currentItem}>
 						{currentItem}
@@ -181,6 +166,15 @@
 </div>
 
 <style>
+	.sd-retry {
+		align-self: flex-start;
+		padding: 3px 8px;
+		border: 1px solid var(--border);
+		border-radius: 4px;
+		color: var(--text-primary);
+		cursor: pointer;
+	}
+
 	.sd-item {
 		position: relative;
 		isolation: isolate;
@@ -191,29 +185,14 @@
 		gap: 6px;
 	}
 
-	.sd-speed-graph {
+	.sd-transfer-background {
 		position: absolute;
-		inset: auto 0 0 auto;
-		width: 64%;
-		height: min(100%, 42px);
-		fill: var(--accent);
-		opacity: 0.15;
-		pointer-events: none;
+		inset: 0 0 0 30%;
 		z-index: -1;
+		pointer-events: none;
+		opacity: 0.22;
+		mask-image: linear-gradient(to right, transparent, black 45%);
 	}
-
-	.sd-retry {
-		align-self: flex-start;
-		padding: 3px 7px;
-		border: 1px solid var(--border);
-		border-radius: var(--border-radius-sm);
-		background: var(--surface-selected);
-		color: var(--text-primary);
-		font-size: 0.65rem;
-		cursor: pointer;
-	}
-
-	.sd-retry:hover { background: var(--surface-hover); }
 
 	.sd-item:last-child {
 		border-bottom: none;

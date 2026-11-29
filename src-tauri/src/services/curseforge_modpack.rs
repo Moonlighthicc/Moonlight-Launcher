@@ -274,6 +274,24 @@ pub async fn install_curseforge_modpack_observed(
     reuse_dir: Option<&Path>,
     observer: Option<aqua::HandleObserver>,
 ) -> Result<CurseForgeModpackMetadata, CurseForgeModpackError> {
+    let staging = tempfile::Builder::new()
+        .prefix("cubic-curseforge-")
+        .tempdir_in(instance_dir)?;
+    install_curseforge_modpack_in_staging(
+        path, instance_dir, shared_dir, progress, reuse_dir, observer, &staging,
+    )
+    .await
+}
+
+pub(crate) async fn install_curseforge_modpack_in_staging(
+    path: &Path,
+    instance_dir: &Path,
+    shared_dir: &Path,
+    progress: Option<aqua::progress::ProgressSender>,
+    reuse_dir: Option<&Path>,
+    observer: Option<aqua::HandleObserver>,
+    staging: &tempfile::TempDir,
+) -> Result<CurseForgeModpackMetadata, CurseForgeModpackError> {
     let file = std::fs::File::open(path)?;
     let mut archive = zip::ZipArchive::new(file)?;
 
@@ -299,13 +317,10 @@ pub async fn install_curseforge_modpack_observed(
 
     // Downloads and extraction write to a private staging subdir, never to the
     // target's own files. It lives on the target's filesystem so files that are
-    // already installed can be hardlinked instead of re-downloaded, and TempDir
-    // removes it on any failure.
+    // already installed can be hardlinked instead of re-downloaded. The caller
+    // owns the temporary directory and can retain it across attempts.
     let target_dir = instance_dir;
     let destination = ConfinedDir::open(target_dir)?;
-    let staging = tempfile::Builder::new()
-        .prefix("cubic-curseforge-")
-        .tempdir_in(target_dir)?;
     let instance_dir = staging.path();
 
     let client = CurseForgeClient::from_settings_or_default();

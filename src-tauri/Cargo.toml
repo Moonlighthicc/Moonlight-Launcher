@@ -1,6 +1,6 @@
 [package]
 name = "moonlightlauncher"
-version = "0.19.1"
+version = "0.19.1-d"
 description = "The open source Minecraft Launcher."
 authors = ["Mitkomm (Santiagolxx)", "Not_staff"]
 license = "GPL-3.0-only"

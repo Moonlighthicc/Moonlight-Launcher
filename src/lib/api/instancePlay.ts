@@ -16,11 +16,7 @@ export async function playInstance(instance: InstanceDto, needsDownload?: boolea
 		const missing = needsDownload ?? (integrity ? !integrity.complete : hasDownloadFailed(instance.version));
 		if (isInstanceDownloading(instance)) return;
 		if (missing) {
-			try {
-				await trackConnecting(instance.version, () => addToQueue(instance.version));
-			} catch {
-				// The queue retains the retry action.
-			}
+			await trackConnecting(instance.version, () => addToQueue(instance.version));
 			return;
 		}
 	}

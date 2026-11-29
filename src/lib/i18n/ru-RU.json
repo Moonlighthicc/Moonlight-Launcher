@@ -2,6 +2,9 @@
   "id": "ru-RU",
   "downloadProgress": {
     "statusConnecting": "Подключение...",
+    "statusPackIcon": "Загрузка аватарки сборки",
+    "retry": "Повторить загрузку",
+    "statusResuming": "Возобновление установки",
     "statusResolving": "Подготовка загрузки",
     "statusLibs": "Загрузка библиотек",
     "statusAssets": "Загрузка ассетов",

@@ -22,7 +22,7 @@
         import { animDuration } from "$lib/utils/animations";
         import { sidebarPopover } from "$lib/utils/popoverPlacement";
         import type { Component, Snippet } from "svelte";
-        import { getDisplayIconSrc } from "$lib/icons/logos";
+        import InstanceAvatar from "$lib/components/instances/InstanceAvatar.svelte";
         import Icon from "$lib/icons/Icon.svelte";
         import AccountSwitchChevron from "./AccountSwitchChevron.svelte";
         import AccountAvatar from "$lib/components/profiles/AccountAvatar.svelte";
@@ -418,20 +418,8 @@
                         onblur={hideTooltip}
                         onclick={() => selectInstance(instance)}
                 >
-                        {#if instance.icon}
-                                <img
-                                        src={getDisplayIconSrc(instance.icon)}
-                                        alt={instance.name}
-                                        loading="lazy"
-                                        decoding="async"
-                                        width="32"
-                                        height="32"
-                                        draggable="false"
-                                        ondragstart={(e) => e.preventDefault()}
-                                />
-                        {:else}
-                                <Icon name="brand:cubic" size={32} />
-                        {/if}
+                        <InstanceAvatar icon={instance.icon} loader={instance.loader} alt={instance.name}
+                                selected={selectedInstance?.uuid === instance.uuid} />
                         {#if instance.status === "started"}
                                 <span
                                         class="sc-instance-running"

@@ -307,6 +307,11 @@ pub fn cancel_download(version: String) -> bool {
     crate::services::DownloadQueue::get().cancel(&version)
 }
 
+#[tauri::command]
+pub fn retry_modpack_download(version: String) -> bool {
+    crate::services::DownloadQueue::get().retry_pack(&version)
+}
+
 fn parse_maven_metadata(xml: &str) -> Vec<String> {
     let mut versions = Vec::new();
     let mut in_versions = false;

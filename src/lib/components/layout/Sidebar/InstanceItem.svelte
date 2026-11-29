@@ -3,7 +3,7 @@
 	import { t } from "$lib/i18n";
 	import Icon from "$lib/icons/Icon.svelte";
 	import Trash from "$lib/icons/Trash.svelte";
-	import { getDisplayIconSrc } from "$lib/icons/logos";
+	import InstanceAvatar from "$lib/components/instances/InstanceAvatar.svelte";
 	import { appearance } from "$lib/state/appearanceState.svelte";
 
 	let {
@@ -137,7 +137,6 @@
 
 	let isRunning = $derived(instance.status === "started");
 	let isPinned = $derived(instance.pinned);
-	let iconUrl = $derived(getDisplayIconSrc(instance.icon));
 	let formattedLoader = $derived(
 		instance.loader.charAt(0).toUpperCase() + instance.loader.slice(1),
 	);
@@ -164,20 +163,7 @@
 	title={instance.name}
 >
 	<div class="instance-icon">
-		{#if instance.icon}
-			<img
-				src={iconUrl}
-				alt={instance.name}
-				loading="lazy"
-				decoding="async"
-				width="24"
-				height="24"
-				draggable="false"
-				ondragstart={(e) => e.preventDefault()}
-			/>
-		{:else}
-			<Icon name="brand:cubic" size={24} />
-		{/if}
+		<InstanceAvatar icon={instance.icon} loader={instance.loader} alt={instance.name} size={24} {selected} />
 		{#if isRunning}
 			<span
 				class="status-dot"

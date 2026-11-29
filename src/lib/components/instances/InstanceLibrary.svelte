@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Icon from "$lib/icons/Icon.svelte";
 	import { getPreviewIconSrc, getLoaderLogo } from "$lib/icons/logos";
+	import InstanceAvatar from "./InstanceAvatar.svelte";
 	import { t } from "$lib/i18n";
 	import { launcherStore, showErrorParsed } from "$lib/state/state.svelte";
 	import { commitManualOrder, commitPinOrder, orderInstances } from "$lib/state/sidebarLayoutState.svelte";
@@ -133,7 +134,7 @@
 						<button type="button" class="open-card" aria-label={t("library.openDetails", { name: instance.name })}
 							onclick={() => onselect(instance)} oncontextmenu={(event) => oninstancemenu(event)}></button>
 						<div class="art" aria-hidden="true">
-							<img class="emblem" src={getPreviewIconSrc(instance.icon)} alt="" loading="lazy" decoding="async" />
+							<InstanceAvatar class="emblem" icon={instance.icon} loader={instance.loader} />
 							{#if cover && !badCovers.has(cover)}
 								<img class="cover" src={getPreviewIconSrc(cover)} alt="" loading="lazy" decoding="async" onerror={() => badCovers.add(cover)} />
 							{/if}
@@ -213,7 +214,7 @@
 	.card { position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--border); border-radius: var(--launcher-radius); background: var(--launcher-surface); transition: background-color .16s, border-color .16s, box-shadow .16s; }
 	.card:hover, .card:focus-within { background-color: var(--launcher-item-hover); border-color: var(--launcher-hover-border); box-shadow: 0 0 0 1px var(--launcher-hover-border), 0 8px 22px #0003; }
 	.art { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 4 / 3; background: var(--bg-input); box-shadow: inset 0 -1px var(--border); }
-	.emblem { width: 35%; max-height: 55%; object-fit: contain; }
+	.art :global(.emblem) { width: 35%; max-height: 55%; }
 	.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 	.open-card { position: absolute; inset: 0; border: 0; background: transparent; padding: 0; cursor: pointer; z-index: 1; }
 	.card-info { min-height: 78px; padding: 13px 14px 15px; }

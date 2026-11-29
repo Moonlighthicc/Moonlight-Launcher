@@ -384,7 +384,7 @@ export async function refreshAvailableVersions(): Promise<MinecraftVersion[]> {
 }
 
 export async function addToQueue(version: string): Promise<void> {
-	return invokeThrowing("add_to_queue", { version });
+	return invokeVoid("add_to_queue", { version });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1288,6 +1288,10 @@ export async function getInstanceScreenshotDir(
 }
 
 /** Pide cancelar una descarga de la cola. `false` si no es cancelable o ya terminó. */
+export async function retryModpackDownload(version: string): Promise<boolean> {
+	return (await invokeWithFallback<boolean>("retry_modpack_download", { version })) ?? false;
+}
+
 export async function cancelDownload(version: string): Promise<boolean> {
 	return (
 		(await invokeWithFallback<boolean>("cancel_download", { version })) ??
@@ -1324,9 +1328,6 @@ export interface DownloadSnapshotItem {
 	item_total: number;
 	bytes_current: number;
 	bytes_total: number;
-	transferred_bytes: number;
-	cancellable: boolean;
-	version_download: boolean;
 	current_item?: string | null;
 }
 
@@ -1334,11 +1335,12 @@ export interface DownloadSnapshotItem {
 export async function getDownloadSnapshot(): Promise<
 	DownloadSnapshotItem[] | null
 > {
-	try {
-		return await invoke<DownloadSnapshotItem[]>("get_download_snapshot");
-	} catch {
-		return null;
-	}
+	return (
+		(await invokeWithFallback<DownloadSnapshotItem[]>(
+			"get_download_snapshot",
+			null,
+		)) ?? null
+	);
 }
 
 export async function resolveModDependencies(
