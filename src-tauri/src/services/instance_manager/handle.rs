@@ -383,6 +383,13 @@ impl InstanceHandle {
         if is_asset_icon(&current) {
             return false;
         }
+        // Pack artwork is stored in its original format so GIF, WebP and APNG
+        // remain animated after the launcher restarts.
+        if matches!(current.as_ref(),
+            "pack-avatar.png" | "pack-avatar.jpg" | "pack-avatar.gif" | "pack-avatar.webp" | "pack-avatar.avif"
+        ) {
+            return false;
+        }
 
         let instance_dir = self.get_instance_dir().await;
         let current_path = {

@@ -7,7 +7,8 @@
         import { subscribeLogPreview } from "$lib/api/logStream";
         import { onAppEvent } from "$lib/api/launcherService";
         import type { InstanceDto } from "$lib/types/types";
-        import { getLoaderLogo, getDisplayIconSrc, getPreviewIconSrc } from "$lib/icons/logos";
+        import { getLoaderLogo, getPreviewIconSrc } from "$lib/icons/logos";
+        import InstanceAvatar from "$lib/components/instances/InstanceAvatar.svelte";
         import { showErrorParsed } from "$lib/state/state.svelte";
         import Icon from "$lib/icons/Icon.svelte";
         import { animateWidth } from "$lib/utils/animateWidth";
@@ -51,7 +52,6 @@
         } = $props();
 
         const loaderIcon = $derived(getLoaderLogo(instance.loader));
-        const isDefaultIcon = $derived(!instance.icon);
         const downloadLabel = $derived(
                 t(downloadStarted ? "downloadProgress.statusGeneric" : "downloadProgress.statusConnecting"),
         );
@@ -338,21 +338,7 @@
                         </button>
                         <div class="title-row">
                                 <div class="title-left">
-                                        {#if isDefaultIcon}
-                                                <div
-                                                        class="instance-icon instance-icon--accent"
-                                                        role="img"
-                                                        aria-label={instance.name}
-                                                ></div>
-                                        {:else}
-                                                <img
-                                                        class="instance-icon"
-                                                        src={getDisplayIconSrc(instance.icon, instance.loader)}
-                                                        alt={instance.name}
-                                                        width="36"
-                                                        height="36"
-                                                />
-                                        {/if}
+                                        <InstanceAvatar class="instance-icon" icon={instance.icon} loader={instance.loader} size={56} selected />
                                         <h1 class="instance-title">{instance.name}</h1>
                                 </div>
                                 {#if dock === "top"}{@render folderActions()}{/if}
@@ -505,21 +491,7 @@
                         >
                                 <Icon name={mirrored ? "ui:chevron-right" : "ui:chevron-left"} size={18} />
                         </button>
-                        {#if isDefaultIcon}
-                                <div
-                                        class="compact-icon compact-icon--accent"
-                                        role="img"
-                                        aria-label={instance.name}
-                                ></div>
-                        {:else}
-                                <img
-                                        class="compact-icon"
-                                        src={getDisplayIconSrc(instance.icon, instance.loader)}
-                                        alt={instance.name}
-                                        width="28"
-                                        height="28"
-                                />
-                        {/if}
+                        <InstanceAvatar icon={instance.icon} loader={instance.loader} size={28} selected />
                         <div class="compact-title-area">
                                 <span class="compact-title">{instance.name}</span>
                                 <span class="compact-version">{instance.version}</span>
@@ -619,12 +591,9 @@
                 min-width: 0;
         }
 
-        .instance-icon {
-                width: 56px;
-                height: 56px;
+        .title-left :global(.instance-icon) {
                 border-radius: var(--launcher-control-radius);
-                object-fit: contain;
-                flex-shrink: 0;
+                overflow: hidden;
         }
 
         .instance-title {
@@ -1141,7 +1110,7 @@
 
         @container (max-width: 510px) {
                 .instance-header .title-row { flex-wrap: wrap; gap: 8px; }
-                .instance-icon { width: 42px; height: 42px; }
+                .title-left :global(.instance-icon) { width: 42px; }
                 .header-content .extension-row { flex-wrap: wrap; gap: 8px; }
                 .compact-content { padding: 6px 9px; gap: 6px; }
                 .compact-spacer { min-width: 0; }

@@ -282,7 +282,7 @@ async fn install_mrpack_inner(
         dto: handle.to_dto().await,
     });
 
-    let icon = prepare_pack_icon(icon_url.as_deref(), &instance_dir, &download_label).await;
+    let icon = prepare_pack_icon(icon_url.as_deref(), &path, &instance_dir, &download_label).await;
     if crate::services::download_queue::was_cancel_requested(&download_label) {
         drop(files_guard);
         return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
@@ -430,10 +430,12 @@ pub async fn parse_curseforge_modpack(path: String) -> Result<CurseForgeModpackI
     curseforge_modpack_info(&path).await
 }
 
+const MAX_PACK_ICON_BYTES: usize = 16 * 1024 * 1024;
+
 async fn download_pack_icon(url: &str) -> Result<(Vec<u8>, &'static str), String> {
-    const MAX_ICON_BYTES: usize = 8 * 1024 * 1024;
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(3))
+        .connect_timeout(std::time::Duration::from_secs(4))
+        .timeout(std::time::Duration::from_secs(12))
         .user_agent("MoonlightLauncher")
         .build()
         .map_err(|e| e.to_string())?;
@@ -446,40 +448,91 @@ async fn download_pack_icon(url: &str) -> Result<(Vec<u8>, &'static str), String
         .map_err(|e| e.without_url().to_string())?;
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.without_url().to_string())? {
-        if chunk.len() > MAX_ICON_BYTES - bytes.len() {
+        if chunk.len() > MAX_PACK_ICON_BYTES - bytes.len() {
             return Err("Modpack icon is too large".into());
         }
         bytes.extend_from_slice(&chunk);
     }
-    let extension = match image::guess_format(&bytes) {
-        Ok(image::ImageFormat::Png) => "png",
-        Ok(image::ImageFormat::Jpeg) => "jpg",
-        Ok(image::ImageFormat::Gif) => "gif",
-        Ok(image::ImageFormat::WebP) => "webp",
-        Ok(image::ImageFormat::Avif) => "avif",
-        _ => return Err("Unsupported modpack icon format".into()),
-    };
+    let extension = pack_icon_extension(&bytes).ok_or("Unsupported modpack icon format")?;
     Ok((bytes, extension))
+}
+
+fn pack_icon_extension(bytes: &[u8]) -> Option<&'static str> {
+    match image::guess_format(bytes).ok()? {
+        image::ImageFormat::Png => Some("png"),
+        image::ImageFormat::Jpeg => Some("jpg"),
+        image::ImageFormat::Gif => Some("gif"),
+        image::ImageFormat::WebP => Some("webp"),
+        image::ImageFormat::Avif => Some("avif"),
+        _ => None,
+    }
+}
+
+fn embedded_pack_icon(path: &std::path::Path) -> Option<(Vec<u8>, &'static str)> {
+    use std::io::Read;
+
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    for name in ["icon.png", "icon.gif", "icon.webp", "icon.apng", "icon.avif", "icon.jpg", "icon.jpeg"] {
+        let Ok(entry) = archive.by_name(name) else { continue };
+        if entry.is_dir() || entry.is_symlink() || entry.size() > MAX_PACK_ICON_BYTES as u64 {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        if entry.take(MAX_PACK_ICON_BYTES as u64 + 1).read_to_end(&mut bytes).is_ok()
+            && bytes.len() <= MAX_PACK_ICON_BYTES
+            && let Some(extension) = pack_icon_extension(&bytes)
+        {
+            return Some((bytes, extension));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::embedded_pack_icon;
+    use std::io::Write;
+
+    #[test]
+    fn embedded_icon_uses_original_bytes_and_detects_the_actual_format() {
+        let temporary = tempfile::NamedTempFile::new().unwrap();
+        let mut archive = zip::ZipWriter::new(temporary.reopen().unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        archive.start_file("icon.png", options).unwrap();
+        let gif = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;";
+        archive.write_all(gif).unwrap();
+        drop(archive.finish().unwrap());
+
+        let (bytes, extension) = embedded_pack_icon(temporary.path()).unwrap();
+        assert_eq!(extension, "gif");
+        assert_eq!(bytes.as_slice(), gif);
+    }
 }
 
 async fn prepare_pack_icon(
     url: Option<&str>,
+    archive: &str,
     dir: &std::path::Path,
     label: &Arc<str>,
 ) -> Option<String> {
-    let url = url?;
     crate::services::download_queue::set_tracked_stage(label, "pack-icon", None);
-    let result = async {
-        let (bytes, extension) = download_pack_icon(url).await?;
-        let filename = format!("pack-avatar.{extension}");
-        zellkern::path_security::ConfinedDir::open(dir)
-            .and_then(|root| root.write(std::path::Path::new(&filename), &bytes))
-            .map_err(|e| e.to_string())?;
-        Ok::<_, String>(dir.join(filename).to_string_lossy().into_owned())
+    let mut icon = None;
+    if let Some(url) = url {
+        match download_pack_icon(url).await {
+            Ok(downloaded) => icon = Some(downloaded),
+            Err(error) => tracing::warn!(%error, "Could not download modpack icon"),
+        }
     }
-    .await;
-    match result {
-        Ok(path) => Some(path),
+    if icon.is_none() {
+        let archive = std::path::PathBuf::from(archive);
+        icon = tokio::task::spawn_blocking(move || embedded_pack_icon(&archive)).await.ok().flatten();
+    }
+    let (bytes, extension) = icon?;
+    let filename = format!("pack-avatar.{extension}");
+    match zellkern::path_security::ConfinedDir::open(dir)
+        .and_then(|root| root.write(std::path::Path::new(&filename), &bytes))
+    {
+        Ok(()) => Some(dir.join(filename).to_string_lossy().into_owned()),
         Err(error) => {
             tracing::warn!(%error, "Using default modpack icon");
             None
@@ -567,7 +620,7 @@ async fn install_curseforge_modpack_inner(
         dto: handle.to_dto().await,
     });
 
-    let icon = prepare_pack_icon(icon_url.as_deref(), &instance_dir, &download_label).await;
+    let icon = prepare_pack_icon(icon_url.as_deref(), &path, &instance_dir, &download_label).await;
     if crate::services::download_queue::was_cancel_requested(&download_label) {
         drop(files_guard);
         return Err(abort_cancelled_install(&handle.uuid, &download_label).await);

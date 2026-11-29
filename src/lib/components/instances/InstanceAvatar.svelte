@@ -12,6 +12,7 @@
 	const shown = $derived(failedSource === source ? getLoaderLogo(loader) : source);
 
 	function capture(image: HTMLImageElement) {
+		frozenSource = null;
 		if (isAssetIcon(shown) || !image.naturalWidth || !image.naturalHeight) return;
 		const scale = Math.min(1, 256 / Math.max(image.naturalWidth, image.naturalHeight));
 		canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -20,6 +21,13 @@
 		if (!context) return;
 		// Drawing an animated HTML image uses its default frame, or its first frame.
 		context.drawImage(image, 0, 0, canvas.width, canvas.height);
+		try {
+			const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+			if (!pixels.some((value, index) => index % 4 === 3 && value !== 0)) return;
+		} catch {
+			// If the webview disallows reading the frame, leave the live image visible.
+			return;
+		}
 		frozenSource = shown;
 	}
 </script>
