@@ -339,7 +339,7 @@ pub(crate) async fn install_curseforge_modpack_in_staging(
         }
         extract_overrides(&mut archive, instance_dir, &manifest.overrides).await?;
         extract_icon(&mut archive, instance_dir).await?;
-        publish_staging(instance_dir, &destination)?;
+        publish_staging(instance_dir, &destination, reuse_dir.is_none())?;
         return Ok(metadata);
     }
 
@@ -488,7 +488,7 @@ pub(crate) async fn install_curseforge_modpack_in_staging(
     }
     extract_overrides(&mut archive, instance_dir, &manifest.overrides).await?;
     extract_icon(&mut archive, instance_dir).await?;
-    publish_staging(instance_dir, &destination)?;
+    publish_staging(instance_dir, &destination, reuse_dir.is_none())?;
 
     info!("CurseForge modpack installed into {:?}", target_dir);
     Ok(metadata)
@@ -653,7 +653,9 @@ async fn extract_icon(
 fn publish_staging(
     staging: &Path,
     destination: &ConfinedDir,
+    allow_links: bool,
 ) -> Result<(), CurseForgeModpackError> {
+    let staging_root = ConfinedDir::open(staging)?;
     let mut pending = vec![PathBuf::new()];
     while let Some(relative) = pending.pop() {
         for entry in std::fs::read_dir(staging.join(&relative))? {
@@ -664,7 +666,11 @@ fn publish_staging(
             if kind.is_dir() {
                 pending.push(path);
             } else if kind.is_file() {
-                destination.copy_from(&path, &mut std::fs::File::open(entry.path())?)?;
+                if !allow_links || destination.link_from(&path, &staging_root).is_err() {
+                    // Keep reused files independent of the live instance. Also
+                    // fall back to copying on filesystems without hard links.
+                    destination.copy_from(&path, &mut std::fs::File::open(entry.path())?)?;
+                }
             } else {
                 return Err(CurseForgeModpackError::Invalid(
                     "Special file in modpack staging".into(),

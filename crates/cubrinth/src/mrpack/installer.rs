@@ -1,6 +1,6 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use zellkern::path_security::ConfinedDir;
 
 use super::pack_format::{MrpackMetadata, PackFormat};
 use crate::utils::path::safe_join;
@@ -116,8 +116,10 @@ pub async fn install_mrpack_observed(
         });
     }
 
-    extract_overrides(&mut archive, overrides).await?;
-    extract_icon(&mut archive, instance_dir).await?;
+    if !overrides.is_empty() {
+        extract_overrides(&mut archive, instance_dir, overrides)?;
+    }
+    extract_icon(&mut archive, instance_dir)?;
 
     Ok(metadata)
 }
@@ -197,60 +199,21 @@ fn override_entries(
     Ok(common)
 }
 
-/// Replace `destination` atomically so an existing hardlink (used to seed
-/// update staging from the live instance) is never truncated in place.
-async fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<(), MrpackError> {
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let parent = destination
-        .parent()
-        .ok_or_else(|| MrpackError::Invalid("Override without parent directory".into()))?;
-    let name = destination
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("override");
-    let temporary = parent.join(format!(
-        ".{name}.moonlauncher-tmp-{}-{}",
-        std::process::id(),
-        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-    ));
-    let result = async {
-        use tokio::io::AsyncWriteExt;
-        let mut file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-            .await?;
-        file.write_all(bytes).await?;
-        file.sync_all().await?;
-        drop(file);
-        tokio::fs::rename(&temporary, destination).await
-    }
-    .await;
-    if result.is_err() {
-        let _ = tokio::fs::remove_file(&temporary).await;
-    }
-    result.map_err(MrpackError::from)
-}
-
-async fn extract_overrides(
+fn extract_overrides(
     archive: &mut zip::ZipArchive<std::fs::File>,
+    instance_dir: &Path,
     entries: Vec<(usize, PathBuf)>,
 ) -> Result<(), MrpackError> {
+    let root = ConfinedDir::open(instance_dir)?;
     for (i, dest) in entries {
-        if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-
-        tracing::info!("Extracting override #{} -> {:?}", i, dest);
-
-        let mut buffer = Vec::new();
-        archive.by_index(i)?.read_to_end(&mut buffer)?;
-        write_atomic(&dest, &buffer).await?;
+        let relative = dest.strip_prefix(instance_dir)
+            .map_err(|_| MrpackError::Invalid("Override outside instance directory".into()))?;
+        root.copy_from(relative, &mut archive.by_index(i)?)?;
     }
     Ok(())
 }
 
-async fn extract_icon(
+fn extract_icon(
     archive: &mut zip::ZipArchive<std::fs::File>,
     instance_dir: &Path,
 ) -> Result<(), MrpackError> {
@@ -264,10 +227,8 @@ async fn extract_icon(
             continue;
         }
 
-        let icon_dest = instance_dir.join("icon.png");
-        let mut buffer = Vec::new();
-        archive.by_index(i)?.read_to_end(&mut buffer)?;
-        write_atomic(&icon_dest, &buffer).await?;
+        ConfinedDir::open(instance_dir)?
+            .copy_from(Path::new("icon.png"), &mut archive.by_index(i)?)?;
         break;
     }
     Ok(())

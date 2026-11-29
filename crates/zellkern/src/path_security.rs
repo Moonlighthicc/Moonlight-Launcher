@@ -287,6 +287,24 @@ impl ConfinedDir {
         }
     }
 
+    /// Publish a staging file without copying its contents. The temporary link
+    /// allows atomic replacement without modifying the previous destination.
+    pub fn link_from(&self, relative: &Path, staging: &Self) -> io::Result<()> {
+        if !staging.file_exists(relative)? {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        self.file_exists(relative)?;
+        let (source, source_name) = staging.parent(relative, false)?;
+        let (dest, dest_name) = self.parent(relative, true)?;
+        let temporary = format!(".moonlauncher-write-{}", uuid::Uuid::new_v4());
+        source.hard_link(source_name, &dest, &temporary)?;
+        if let Err(error) = dest.rename(&temporary, &dest, dest_name) {
+            let _ = dest.remove_file(&temporary);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Write to a new inode and publish by handle-relative rename. This avoids
     /// truncating symlink/hardlink targets, including an existing final file.
     pub fn copy_from(&self, relative: &Path, source: &mut impl Read) -> io::Result<()> {
