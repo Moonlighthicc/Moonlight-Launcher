@@ -197,13 +197,29 @@ async fn abort_cancelled_install(instance_uuid: &str, label: &Arc<str>) -> Strin
     CANCELLED_INSTALL_MESSAGE.to_string()
 }
 
-async fn rollback_failed_install(instance_uuid: &str, label: &Arc<str>, message: String) -> String {
-    let message = match InstanceManager::get().delete_instance(instance_uuid).await {
-        Ok(()) => message,
-        Err(cleanup) => format!("{message}. Could not remove the incomplete instance: {cleanup}"),
-    };
-    DownloadQueue::get().fail_work(label, message.clone());
-    message
+async fn retry_pack_step<T, E: std::fmt::Display, F: std::future::Future<Output = Result<T, E>>>(
+    label: &Arc<str>,
+    mut step: impl FnMut() -> F,
+) -> Result<T, ()> {
+    loop {
+        if crate::services::download_queue::was_cancel_requested(label) {
+            return Err(());
+        }
+        let result = step().await;
+        if crate::services::download_queue::was_cancel_requested(label) {
+            return Err(());
+        }
+        match result {
+            Ok(value) => return Ok(value),
+            Err(error) => {
+                let message = error.to_string();
+                drop(error);
+                if !DownloadQueue::get().wait_for_pack_retry(label, message).await {
+                    return Err(());
+                }
+            }
+        }
+    }
 }
 
 async fn install_mrpack_inner(
@@ -266,6 +282,23 @@ async fn install_mrpack_inner(
         dto: handle.to_dto().await,
     });
 
+    let icon = prepare_pack_icon(icon_url.as_deref(), &instance_dir, &download_label).await;
+    if crate::services::download_queue::was_cancel_requested(&download_label) {
+        drop(files_guard);
+        return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
+    }
+    if let Some(icon_path) = &icon {
+        handle.set_icon(Some(icon_path.clone())).await;
+        let _ = files_guard.save_if_dirty().await;
+        emit(AppEvent::InstanceEdited {
+            id: handle.uuid.to_string().into(),
+            dto: Some(handle.to_dto().await),
+        });
+    }
+
+    let shared_dir = PathManager::get().get_shared_dir();
+    DownloadQueue::get().enqueue(version_id.clone()).await;
+    let install_result = retry_pack_step(&download_label, || async {
     let (progress_tx, progress_rx) =
         tokio::sync::watch::channel(aqua::progress::DownloadProgress::empty(0));
     // Mismo monitor que el resto de tareas de la cola: actualiza el estado de la
@@ -276,9 +309,6 @@ async fn install_mrpack_inner(
         DownloadQueue::get().clone(),
     ));
 
-    let shared_dir = PathManager::get().get_shared_dir();
-    // The instance files and the shared Minecraft runtime are independent.
-    DownloadQueue::get().enqueue(version_id.clone()).await;
     let install_result = cubrinth::mrpack::install_mrpack_observed(
         std::path::Path::new(&path),
         &instance_dir,
@@ -291,14 +321,12 @@ async fn install_mrpack_inner(
     .await;
 
     let _ = progress_task.await;
+    install_result
+    }).await;
 
-    if let Err(e) = install_result {
-        if crate::services::download_queue::was_cancel_requested(&download_label) {
-            drop(files_guard);
-            return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
-        }
+    if install_result.is_err() {
         drop(files_guard);
-        return Err(rollback_failed_install(&handle.uuid, &download_label, format!("Failed to install mrpack: {e}")).await);
+        return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
     }
 
     crate::services::download_queue::set_tracked_stage(
@@ -312,27 +340,20 @@ async fn install_mrpack_inner(
     } else {
         "local"
     };
-    if let Err(e) = crate::services::modpack::record_install(
+    if retry_pack_step(&download_label, || crate::services::modpack::record_install(
         &instance_dir,
         std::path::Path::new(&path),
         source,
-        project_id,
-        modrinth_version_id,
-    )
+        project_id.clone(),
+        modrinth_version_id.clone(),
+    ))
     .await
+    .is_err()
     {
-        drop(files_guard);
-        return Err(rollback_failed_install(&handle.uuid, &download_label, format!("Failed to record mrpack inventory: {e}")).await);
-    }
-
-    let icon = save_optional_pack_icon(icon_url.as_deref(), &instance_dir, &handle).await;
-    if crate::services::download_queue::was_cancel_requested(&download_label) {
         drop(files_guard);
         return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
     }
-    if let Err(e) = files_guard.save_if_dirty().await {
-        tracing::warn!("Could not persist instance icon: {e}");
-    }
+
     DownloadQueue::get().finish_work(&download_label).await;
 
     emit(AppEvent::InstanceEdited {
@@ -409,118 +430,61 @@ pub async fn parse_curseforge_modpack(path: String) -> Result<CurseForgeModpackI
     curseforge_modpack_info(&path).await
 }
 
-/// Downloads a project logo with bounded retries. The logo is
-/// optional metadata: transient CDN failures must never fail the modpack install.
-async fn download_pack_icon(url: &str) -> Result<Vec<u8>, String> {
+async fn download_pack_icon(url: &str) -> Result<(Vec<u8>, &'static str), String> {
     const MAX_ICON_BYTES: usize = 8 * 1024 * 1024;
-    let mut last_error = String::from("unknown error");
-    for attempt in 1..=3 {
-        let result = async {
-            let mut response = crate::core::HTTP
-                .get(url)
-                .timeout(std::time::Duration::from_secs(8))
-                .header(
-                    reqwest::header::ACCEPT,
-                    "image/avif,image/webp,image/png,image/jpeg,image/*",
-                )
-                .send()
-                .await
-                .map_err(|e| format!("request failed: {e}"))?;
-
-            let status = response.status();
-            if !status.is_success() {
-                return Err(format!("server returned HTTP {status}"));
-            }
-
-            if let Some(length) = response.content_length()
-                && length > MAX_ICON_BYTES as u64
-            {
-                return Err(format!("icon is too large ({length} bytes)"));
-            }
-
-            let content_type_is_image = response
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .is_some_and(|value| value.to_ascii_lowercase().starts_with("image/"));
-
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(|e| format!("failed to read response: {e}"))? {
-                if bytes.len() + chunk.len() > MAX_ICON_BYTES {
-                    return Err("icon is too large".into());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            if bytes.is_empty() {
-                return Err("empty icon".into());
-            }
-
-            let has_image_signature = bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-                || bytes.starts_with(&[0xff, 0xd8, 0xff])
-                || bytes.starts_with(b"GIF87a")
-                || bytes.starts_with(b"GIF89a")
-                || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP");
-
-            if !content_type_is_image && !has_image_signature {
-                return Err("response does not contain a recognized image".into());
-            }
-
-            Ok(bytes)
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .user_agent("MoonlightLauncher")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, "image/png,image/jpeg,image/webp,image/gif,image/avif")
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| e.without_url().to_string())?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.without_url().to_string())? {
+        if chunk.len() > MAX_ICON_BYTES - bytes.len() {
+            return Err("Modpack icon is too large".into());
         }
-        .await;
-
-        match result {
-            Ok(bytes) => return Ok(bytes),
-            Err(error) => {
-                last_error = error;
-                tracing::warn!(
-                    attempt,
-                    max_attempts = 3,
-                    error = %last_error,
-                    "Modpack icon download attempt failed"
-                );
-                if attempt < 3 {
-                    tokio::time::sleep(std::time::Duration::from_millis(350 * attempt as u64))
-                        .await;
-                }
-            }
-        }
+        bytes.extend_from_slice(&chunk);
     }
-
-    Err(last_error)
+    let extension = match image::guess_format(&bytes) {
+        Ok(image::ImageFormat::Png) => "png",
+        Ok(image::ImageFormat::Jpeg) => "jpg",
+        Ok(image::ImageFormat::Gif) => "gif",
+        Ok(image::ImageFormat::WebP) => "webp",
+        Ok(image::ImageFormat::Avif) => "avif",
+        _ => return Err("Unsupported modpack icon format".into()),
+    };
+    Ok((bytes, extension))
 }
 
-async fn save_optional_pack_icon(
+async fn prepare_pack_icon(
     url: Option<&str>,
-    instance_dir: &std::path::Path,
-    handle: &crate::services::InstanceHandle,
+    dir: &std::path::Path,
+    label: &Arc<str>,
 ) -> Option<String> {
-    let icon_path = instance_dir.join("icon.png");
-    if let Some(url) = url {
-        let result = async {
-            let bytes = download_pack_icon(url).await?;
-            let root = instance_dir.to_path_buf();
-            tokio::task::spawn_blocking(move || {
-                zellkern::path_security::ConfinedDir::open(&root)
-                    .and_then(|root| root.write(std::path::Path::new("icon.png"), &bytes))
-            })
-            .await
-            .map_err(|e| e.to_string())?
+    let url = url?;
+    crate::services::download_queue::set_tracked_stage(label, "pack-icon", None);
+    let result = async {
+        let (bytes, extension) = download_pack_icon(url).await?;
+        let filename = format!("pack-avatar.{extension}");
+        zellkern::path_security::ConfinedDir::open(dir)
+            .and_then(|root| root.write(std::path::Path::new(&filename), &bytes))
             .map_err(|e| e.to_string())?;
-            Ok::<_, String>(())
-        }
-        .await;
-        if let Err(e) = result {
-            tracing::warn!("Could not save optional modpack icon: {e}");
+        Ok::<_, String>(dir.join(filename).to_string_lossy().into_owned())
+    }
+    .await;
+    match result {
+        Ok(path) => Some(path),
+        Err(error) => {
+            tracing::warn!(%error, "Using default modpack icon");
+            None
         }
     }
-    // Fall back to the logo extracted from the archive if the CDN is unavailable.
-    if !tokio::fs::symlink_metadata(&icon_path).await.ok()?.is_file() {
-        return None;
-    }
-    let icon = icon_path.to_string_lossy().into_owned();
-    handle.set_icon(Some(icon.clone())).await;
-    Some(icon)
 }
 
 #[tauri::command]
@@ -603,6 +567,36 @@ async fn install_curseforge_modpack_inner(
         dto: handle.to_dto().await,
     });
 
+    let icon = prepare_pack_icon(icon_url.as_deref(), &instance_dir, &download_label).await;
+    if crate::services::download_queue::was_cancel_requested(&download_label) {
+        drop(files_guard);
+        return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
+    }
+    if let Some(icon_path) = &icon {
+        handle.set_icon(Some(icon_path.clone())).await;
+        let _ = files_guard.save_if_dirty().await;
+        emit(AppEvent::InstanceEdited {
+            id: handle.uuid.to_string().into(),
+            dto: Some(handle.to_dto().await),
+        });
+    }
+
+    let staging = match retry_pack_step(&download_label, || async {
+        tempfile::Builder::new()
+            .prefix("moonlight-pack-")
+            .tempdir_in(&instance_dir)
+    })
+    .await
+    {
+        Ok(staging) => staging,
+        Err(()) => {
+            drop(files_guard);
+            return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
+        }
+    };
+    let shared_dir = PathManager::get().get_shared_dir();
+    DownloadQueue::get().enqueue(version_id.clone()).await;
+    let install_result = retry_pack_step(&download_label, || async {
     let (progress_tx, progress_rx) =
         tokio::sync::watch::channel(aqua::progress::DownloadProgress::empty(0));
     // Mismo monitor que el resto de tareas de la cola: actualiza el estado de la
@@ -613,9 +607,7 @@ async fn install_curseforge_modpack_inner(
         DownloadQueue::get().clone(),
     ));
 
-    let shared_dir = PathManager::get().get_shared_dir();
-    DownloadQueue::get().enqueue(version_id.clone()).await;
-    let install_result = crate::services::curseforge_modpack::install_curseforge_modpack_observed(
+    let install_result = crate::services::curseforge_modpack::install_curseforge_modpack_in_staging(
         std::path::Path::new(&path),
         &instance_dir,
         &shared_dir,
@@ -624,18 +616,18 @@ async fn install_curseforge_modpack_inner(
         Some(crate::services::download_queue::handle_observer(
             download_label.clone(),
         )),
+        &staging,
     )
     .await;
 
     let _ = progress_task.await;
+    install_result
+    }).await;
 
-    if let Err(e) = install_result {
-        if crate::services::download_queue::was_cancel_requested(&download_label) {
-            drop(files_guard);
-            return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
-        }
+    drop(staging);
+    if install_result.is_err() {
         drop(files_guard);
-        return Err(rollback_failed_install(&handle.uuid, &download_label, format!("Failed to install CurseForge modpack: {e}")).await);
+        return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
     }
 
     crate::services::download_queue::set_tracked_stage(
@@ -649,27 +641,20 @@ async fn install_curseforge_modpack_inner(
     } else {
         "local"
     };
-    if let Err(e) = crate::services::modpack::record_install(
+    if retry_pack_step(&download_label, || crate::services::modpack::record_install(
         &instance_dir,
         std::path::Path::new(&path),
         source,
         project_id.map(|id| id.to_string()),
         file_id.map(|id| id.to_string()),
-    )
+    ))
     .await
+    .is_err()
     {
-        drop(files_guard);
-        return Err(rollback_failed_install(&handle.uuid, &download_label, format!("Failed to record CurseForge modpack inventory: {e}")).await);
-    }
-
-    let icon = save_optional_pack_icon(icon_url.as_deref(), &instance_dir, &handle).await;
-    if crate::services::download_queue::was_cancel_requested(&download_label) {
         drop(files_guard);
         return Err(abort_cancelled_install(&handle.uuid, &download_label).await);
     }
-    if let Err(e) = files_guard.save_if_dirty().await {
-        tracing::warn!("Could not persist instance icon: {e}");
-    }
+
     DownloadQueue::get().finish_work(&download_label).await;
 
     emit(AppEvent::InstanceEdited {

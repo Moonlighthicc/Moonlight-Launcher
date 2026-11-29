@@ -7,11 +7,13 @@
 
 	let {
 		selectedIcon = $bindable<string | null>(null),
+		fallbackIcon = null,
 		disabled = false,
 		onupload,
 		onselect,
 	}: {
 		selectedIcon: string | null;
+		fallbackIcon?: string | null;
 		disabled?: boolean;
 		onupload?: (path: string) => void;
 		onselect?: () => void;
@@ -129,16 +131,7 @@
 	title={t("createInstance.iconLabel")}
 	onclick={() => (open = !open)}
 >
-	{#if selectedIcon}
-		<img src={getPreviewIconSrc(selectedIcon)} alt="" />
-	{:else}
-		<Icon
-			name="brand:cubic"
-			width="100%"
-			height="100%"
-			class="default-icon"
-		/>
-	{/if}
+	<img src={getPreviewIconSrc(selectedIcon ?? fallbackIcon)} alt="" />
 </button>
 
 {#if open}

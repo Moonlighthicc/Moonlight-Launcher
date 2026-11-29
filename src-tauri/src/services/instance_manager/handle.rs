@@ -37,6 +37,13 @@ fn is_normalized_icon(icon_path: &Path, instance_dir: &Path) -> bool {
     let Ok(relative) = icon_path.strip_prefix(instance_dir) else {
         return false;
     };
+    // Pack avatars are downloaded with their real format. Re-encoding one
+    // as a static PNG during startup would discard its animation.
+    if relative.to_str().is_some_and(|name| matches!(name,
+        "pack-avatar.png" | "pack-avatar.jpg" | "pack-avatar.gif" | "pack-avatar.webp" | "pack-avatar.avif"
+    )) {
+        return true;
+    }
     if relative.parent() != Some(Path::new("icons")) {
         return false;
     }

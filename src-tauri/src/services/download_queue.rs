@@ -10,8 +10,8 @@ use compact_str::CompactString;
 use dashmap::DashMap;
 use std::borrow::Cow;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
-use tokio::sync::{mpsc, watch};
+use std::sync::{Arc, Mutex, OnceLock};
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{error, info};
 
 static DOWNLOAD_QUEUE: OnceLock<Arc<DownloadQueue>> = OnceLock::new();
@@ -34,9 +34,6 @@ pub struct DownloadState {
     pub item_total: u64,
     pub bytes_current: u64,
     pub bytes_total: u64,
-    pub transferred_bytes: u64,
-    pub cancellable: bool,
-    pub version_download: bool,
     pub current_item: Option<String>,
 }
 
@@ -50,9 +47,6 @@ impl DownloadState {
             item_total: 0,
             bytes_current: 0,
             bytes_total: 0,
-            transferred_bytes: 0,
-            cancellable: true,
-            version_download: true,
             current_item: None,
         }
     }
@@ -81,6 +75,7 @@ pub struct DownloadQueue {
     uncancellable: DashMap<Arc<str>, ()>,
     /// Cancelaciones pedidas por el usuario que aún no han terminado de aplicarse.
     cancel_requests: DashMap<Arc<str>, ()>,
+    pack_retries: Mutex<std::collections::HashMap<Arc<str>, oneshot::Sender<bool>>>,
     /// Tareas terminadas (ok/error) recientemente. Permite a la UI recuperar el
     /// resultado en su sondeo periódico aunque se haya perdido el evento.
     finished: DashMap<Arc<str>, (DownloadState, std::time::Instant)>,
@@ -117,6 +112,7 @@ impl DownloadQueue {
             running: DashMap::new(),
             uncancellable: DashMap::new(),
             cancel_requests: DashMap::new(),
+            pack_retries: Mutex::default(),
             finished: DashMap::new(),
         });
 
@@ -180,11 +176,10 @@ impl DownloadQueue {
         emit(AppEvent::DEnqueue {
             version: version.clone(),
             cancellable: true,
-            version_download: true,
         });
 
-        if self.sender.send(version.clone()).await.is_err() {
-            self.fail_work(&version, "Download worker is unavailable".into());
+        if let Err(e) = self.sender.send(version).await {
+            error!("Failed to enqueue download: {}", e);
         }
     }
 
@@ -193,11 +188,13 @@ impl DownloadQueue {
         let done: Vec<Arc<str>> = self
             .active
             .iter()
-            .filter(|r| !r.value().is_active())
+            .filter(|r| !r.value().is_active() && r.stage != "awaiting-retry")
             .map(|r| r.key().clone())
             .collect();
         for key in done {
-            if let Some((k, state)) = self.active.remove_if(&key, |_, state| !state.is_active()) {
+            if let Some((k, state)) = self.active.remove_if(&key, |_, state| {
+                !state.is_active() && state.stage != "awaiting-retry"
+            }) {
                 self.finished.insert(k, (state, std::time::Instant::now()));
             }
         }
@@ -246,9 +243,6 @@ impl DownloadQueue {
                 item_total: 0,
                 bytes_current: 0,
                 bytes_total: 0,
-                transferred_bytes: 0,
-                cancellable,
-                version_download: false,
                 current_item: None,
             },
         );
@@ -262,13 +256,16 @@ impl DownloadQueue {
         emit(AppEvent::DEnqueue {
             version: label,
             cancellable,
-            version_download: false,
         });
     }
 
     /// Pide cancelar una descarga. Devuelve `false` si no es cancelable o ya terminó.
     /// Si la descarga aún no ha empezado a transferir, se cancela en cuanto arranca.
     pub fn cancel(&self, version: &str) -> bool {
+        let mut retries = self.pack_retries.lock().expect("pack retries lock poisoned");
+        if let Some(waiter) = retries.remove(version) {
+            return waiter.send(false).is_ok();
+        }
         let key: Arc<str> = Arc::from(version);
         if self.uncancellable.contains_key(&key) {
             return false;
@@ -307,6 +304,37 @@ impl DownloadQueue {
         }
         info!("Cancellation requested for {}", key);
         true
+    }
+
+    pub fn retry_pack(&self, version: &str) -> bool {
+        let mut retries = self.pack_retries.lock().expect("pack retries lock poisoned");
+        let Some(waiter) = retries.remove(version) else { return false };
+        let label = Arc::<str>::from(version);
+        if let Some(mut state) = self.active.get_mut(&label) {
+            state.status = DownloadStatus::Downloading;
+            state.stage = Cow::Borrowed("resuming");
+        }
+        emit(AppEvent::DEnqueue { version: label.clone(), cancellable: true });
+        emit_stage(&label, "resuming", None);
+        waiter.send(true).is_ok()
+    }
+
+    pub(crate) async fn wait_for_pack_retry(&self, label: &Arc<str>, message: String) -> bool {
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut retries = self.pack_retries.lock().expect("pack retries lock poisoned");
+            if self.is_cancel_requested(label) {
+                return false;
+            }
+            self.running.remove(label);
+            let Some(mut state) = self.active.get_mut(label) else { return false };
+            state.stage = Cow::Borrowed("awaiting-retry");
+            state.status = DownloadStatus::Error(message.clone());
+            drop(state);
+            retries.insert(label.clone(), tx);
+            emit(AppEvent::DError { version: label.clone(), message: message.into() });
+        }
+        rx.await.unwrap_or(false)
     }
 
     fn is_cancel_requested(&self, key: &Arc<str>) -> bool {
@@ -371,11 +399,8 @@ impl DownloadQueue {
 
         self.pending_batches
             .insert(version.clone(), (batch, shared_guard));
-        self.active.insert(version.clone(), DownloadState {
-            cancellable: false,
-            version_download: false,
-            ..DownloadState::new(version.clone())
-        });
+        self.active
+            .insert(version.clone(), DownloadState::new(version.clone()));
         self.uncancellable.insert(version.clone(), ());
         self.cancel_requests.remove(&version);
         self.finished.remove(&version);
@@ -383,12 +408,10 @@ impl DownloadQueue {
         emit(AppEvent::DEnqueue {
             version: version.clone(),
             cancellable: false,
-            version_download: false,
         });
 
-        if self.sender.send(version.clone()).await.is_err() {
-            self.pending_batches.remove(&version);
-            self.fail_work(&version, "Download worker is unavailable".into());
+        if let Err(e) = self.sender.send(version).await {
+            error!("Failed to enqueue batch: {}", e);
         }
     }
 
@@ -404,24 +427,9 @@ impl DownloadQueue {
         self.prune();
     }
 
-    pub(crate) fn fail_work(&self, label: &Arc<str>, message: String) {
-        self.release(label);
-        emit_and_set_error(self, label, message);
-        self.prune();
-    }
-
     async fn worker(mut rx: mpsc::Receiver<Arc<str>>, queue: Arc<DownloadQueue>) {
         while let Some(version) = rx.recv().await {
-            let task_queue = queue.clone();
-            let task_version = version.clone();
-            if let Err(error) = tokio::spawn(async move {
-                Self::process_version(&task_queue, task_version).await;
-            })
-            .await
-            {
-                queue.pending_batches.remove(&version);
-                queue.fail_work(&version, format!("Download worker failed: {error}"));
-            }
+            Self::process_version(&queue, version).await;
         }
 
         error!("Download worker terminated unexpectedly — the channel was closed");
@@ -457,17 +465,24 @@ impl DownloadQueue {
             match dl_result {
                 Ok(_) => {
                     info!("Batch {} completed successfully", version);
-                    queue.finish_work(&version).await;
+                    if let Some(mut state) = queue.active.get_mut(&version) {
+                        state.status = DownloadStatus::Done;
+                    }
+                    emit(AppEvent::DFinish {
+                        version: version.clone(),
+                    });
                     emit(AppEvent::JREChanged);
                 }
                 Err(e) => {
-                    queue.fail_work(
+                    emit_and_set_error(
+                        queue,
                         &version,
                         format!("Could not complete batch {}: {:?}", version, e),
                     );
                 }
             }
 
+            queue.prune();
             return;
         }
 
@@ -786,13 +801,13 @@ pub(crate) fn finish_cancelled_work(label: &Arc<str>) {
 
 fn emit_and_set_error(queue: &DownloadQueue, version: &Arc<str>, msg: String) {
     error!("{}", msg);
-    if let Some(mut state) = queue.active.get_mut(version) {
-        state.status = DownloadStatus::Error(msg.clone());
-    }
     emit(AppEvent::DError {
         version: version.clone(),
         message: CompactString::from(&*msg),
     });
+    if let Some(mut state) = queue.active.get_mut(version) {
+        state.status = DownloadStatus::Error(msg);
+    }
 }
 
 fn emit_stage(version: &Arc<str>, stage: &'static str, info: Option<String>) {
@@ -813,10 +828,6 @@ pub(crate) fn set_tracked_stage(
     if let Some(mut state) = DownloadQueue::get().active.get_mut(version) {
         state.stage = Cow::Borrowed(stage);
         state.current_item = info.clone();
-        state.item_current = 0;
-        state.item_total = 0;
-        state.bytes_current = 0;
-        state.bytes_total = 0;
     }
     emit_stage(version, stage, info);
 }
@@ -920,21 +931,13 @@ pub(crate) async fn monitor_download_progress(
     mut progress_rx: watch::Receiver<DownloadProgress>,
     queue: Arc<DownloadQueue>,
 ) {
-    let mut previous = None;
-    let mut batch_bytes = 0;
+    let mut last_stage: Option<String> = None;
 
     loop {
         if progress_rx.changed().await.is_err() {
             break;
         }
-        let progress = progress_rx.borrow_and_update().clone();
-        if previous.as_ref() == Some(&progress) {
-            continue;
-        }
-        let delta = progress.transferred_bytes.saturating_sub(batch_bytes);
-        batch_bytes = batch_bytes.max(progress.transferred_bytes);
-        let stage_changed = previous.as_ref().is_none_or(|p: &DownloadProgress| p.stage != progress.stage);
-        let transferred_bytes;
+        let progress = progress_rx.borrow().clone();
 
         if let Some(mut state) = queue.active.get_mut(&version) {
             state.stage = Cow::Borrowed(progress.stage.as_str());
@@ -942,13 +945,10 @@ pub(crate) async fn monitor_download_progress(
             state.item_total = progress.item_total as u64;
             state.bytes_current = progress.bytes_current;
             state.bytes_total = progress.bytes_total;
-            state.transferred_bytes += delta;
-            transferred_bytes = state.transferred_bytes;
             state.current_item = progress.current_item.clone();
-        } else {
-            break;
         }
 
+        let stage_str = progress.stage.as_str().to_string();
         let current_item = progress.current_item.clone();
 
         emit(AppEvent::DProgress {
@@ -958,18 +958,17 @@ pub(crate) async fn monitor_download_progress(
             item_total: progress.item_total as u64,
             bytes_current: progress.bytes_current,
             bytes_total: progress.bytes_total,
-            transferred_bytes,
             current_item,
         });
 
-        if stage_changed {
+        if last_stage.as_ref() != Some(&stage_str) {
             emit(AppEvent::DStage {
                 version: version.clone(),
                 stage: Cow::Borrowed(progress.stage.as_str()),
-                info: progress.current_item.clone(),
+                info: progress.current_item,
             });
+            last_stage = Some(stage_str);
         }
-        previous = Some(progress);
     }
 }
 

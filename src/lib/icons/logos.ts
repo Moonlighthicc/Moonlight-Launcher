@@ -22,7 +22,8 @@ const LOGO_MAP: Record<string, string> = {
 };
 
 export function getLoaderLogo(loader: string): string {
-	return `${PRESET_ICON_PREFIX}${LOGO_MAP[loader.toLowerCase()] ?? "vanilla.png"}`;
+	const key = loader.toLowerCase();
+	return `${PRESET_ICON_PREFIX}${LOGO_MAP[key === "neo" || key === "neoforged" ? "neoforge" : key] ?? "vanilla.png"}`;
 }
 
 const LOADER_COLOR_VAR: Record<string, string> = {
@@ -45,14 +46,14 @@ export function isAssetIcon(iconPath: string | null): boolean {
 	return !!iconPath && iconPath.startsWith("/images/");
 }
 
-export function getDisplayIconSrc(iconPath: string | null): string {
-	if (!iconPath) return "/images/moonlight-avatar.png";
-	if (isPresetIcon(iconPath)) return iconPath;
+export function getDisplayIconSrc(iconPath: string | null, loader = "vanilla"): string {
+	if (!iconPath || iconPath === "/images/moonlight-avatar.png") return getLoaderLogo(loader);
+	if (isAssetIcon(iconPath)) return iconPath;
 	return convertFileSrc(iconPath);
 }
 
 export function getPreviewIconSrc(iconPath: string | null): string {
-	if (!iconPath) return "/images/moonlight-avatar.png";
+	if (!iconPath) return getLoaderLogo("vanilla");
 	if (isAssetIcon(iconPath)) return iconPath;
 	return convertFileSrc(iconPath);
 }

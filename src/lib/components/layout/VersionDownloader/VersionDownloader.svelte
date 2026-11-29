@@ -318,18 +318,17 @@
 			} else {
 				const { game_version: mc, display_version: version } =
 					item.loader;
-				const loader = loaderTab;
 				await trackConnecting(
 					id,
 					async () => {
-						if (loader === "fabric") await downloadFabric(mc, version);
-						else if (loader === "quilt")
+						if (loaderTab === "fabric") await downloadFabric(mc, version);
+						else if (loaderTab === "quilt")
 							await downloadQuilt(mc, version);
-						else if (loader === "forge")
+						else if (loaderTab === "forge")
 							await downloadForge(mc, version);
-						else if (loader === "neoforge")
+						else if (loaderTab === "neoforge")
 							await downloadNeoForge(mc, version);
-						else if (loader === "optifine")
+						else if (loaderTab === "optifine")
 							await downloadOptiFine(mc, version);
 					},
 				);
