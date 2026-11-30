@@ -3,6 +3,7 @@
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -269,7 +270,10 @@ impl YggdrasilAuth {
             .map_err(|_| "Refresh request failed".to_string())?;
 
         if !response.status().is_success() {
-            return Err(format!("Refresh request returned HTTP {}", response.status()));
+            return Err(format!(
+                "Refresh request returned HTTP {}",
+                response.status()
+            ));
         }
 
         response
@@ -415,73 +419,42 @@ fn checked_refresh_user(
 
 // ── Authlib Injector Download ───────────────────────────────────────────────
 
-const AUTHLIB_INJECTOR_RELEASES_URL: &str =
-    "https://api.github.com/repos/moonlauncherDevs/authlib-injector/releases/latest";
-
-#[derive(Debug, Deserialize)]
-struct GitHubRelease {
-    assets: Vec<GitHubAsset>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GitHubAsset {
-    browser_download_url: String,
-    digest: Option<String>,
-}
+// Pin the upstream Java agent and its checksum; it runs inside the game JVM.
+const AUTHLIB_INJECTOR_URL: &str =
+    "https://authlib-injector.yushi.moe/artifact/56/authlib-injector-1.2.8.jar";
+const AUTHLIB_INJECTOR_SHA256: &str =
+    "9c7f4343e6c82034958ffb48c14a2cb0c85928be7283103ce17da00c6d5a7b10";
 
 /// Download authlib-injector.jar to the shared directory if not already cached.
 /// Returns the path to the JAR file.
 pub async fn download_authlib_injector(shared_dir: &Path) -> Result<PathBuf, String> {
+    ensure_authlib_injector(shared_dir, AUTHLIB_INJECTOR_URL, AUTHLIB_INJECTOR_SHA256).await
+}
+
+async fn ensure_authlib_injector(
+    shared_dir: &Path,
+    url: &str,
+    expected_sha256: &str,
+) -> Result<PathBuf, String> {
     let cache_dir = shared_dir.join("authlib-injector");
     let jar_path = cache_dir.join("authlib-injector.jar");
 
-    // Check if already cached
-    if jar_path.exists() {
-        log::info!(
-            "authlib-injector.jar already cached at {}",
-            jar_path.display()
-        );
+    if tokio::fs::read(&jar_path)
+        .await
+        .is_ok_and(|bytes| format!("{:x}", sha2::Sha256::digest(&bytes)) == expected_sha256)
+    {
         return Ok(jar_path);
     }
 
-    log::info!("Downloading authlib-injector from moonlauncher fork...");
+    log::info!("Downloading authlib-injector from {url}");
     let client = Client::builder()
         .timeout(Duration::from_secs(60))
         .user_agent("moonlauncher/2.0")
         .build()
         .map_err(|e| format!("Failed to create HTTP client: {}", e))?;
 
-    // Fetch latest release from GitHub
-    let release: GitHubRelease = client
-        .get(AUTHLIB_INJECTOR_RELEASES_URL)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to fetch latest release: {}", e))?
-        .json()
-        .await
-        .map_err(|e| format!("Invalid release response: {}", e))?;
-
-    let asset = release
-        .assets
-        .into_iter()
-        .find(|a| a.browser_download_url.ends_with("authlib-injector.jar"))
-        .ok_or_else(|| "No authlib-injector.jar found in release".to_string())?;
-
-    // Parse SHA-256 from digest field ("sha256:HASH" format)
-    let expected_sha256 = asset
-        .digest
-        .as_deref()
-        .and_then(|d| d.strip_prefix("sha256:"))
-        .map(String::from);
-
-    log::info!(
-        "Downloading authlib-injector from {}",
-        asset.browser_download_url
-    );
-
-    // Download the JAR
     let response = client
-        .get(&asset.browser_download_url)
+        .get(url)
         .send()
         .await
         .map_err(|e| format!("Failed to download authlib-injector: {}", e))?;
@@ -498,29 +471,81 @@ pub async fn download_authlib_injector(shared_dir: &Path) -> Result<PathBuf, Str
         .await
         .map_err(|e| format!("Failed to read authlib-injector response: {}", e))?;
 
-    // Verify checksum
-    let hash = sha2::Sha256::digest(&bytes);
-    let hash_hex = format!("{:x}", hash);
-    if let Some(ref expected) = expected_sha256 {
-        if hash_hex != *expected {
-            return Err(format!(
-                "authlib-injector checksum mismatch: expected {}, got {}",
-                expected, hash_hex
-            ));
-        }
-        log::info!("authlib-injector SHA-256 verified: {}", hash_hex);
-    } else {
-        log::warn!("No SHA-256 digest in release asset, skipping checksum verification");
+    let hash_hex = format!("{:x}", sha2::Sha256::digest(&bytes));
+    if hash_hex != expected_sha256 {
+        return Err(format!(
+            "authlib-injector checksum mismatch: expected {expected_sha256}, got {hash_hex}"
+        ));
     }
 
-    // Save to disk
+    // Stage beside the destination so a failed download/write never leaves a partial JAR.
     std::fs::create_dir_all(&cache_dir)
         .map_err(|e| format!("Failed to create cache directory: {}", e))?;
-    std::fs::write(&jar_path, &bytes)
-        .map_err(|e| format!("Failed to write authlib-injector.jar: {}", e))?;
+    let mut staged = tempfile::NamedTempFile::new_in(&cache_dir)
+        .map_err(|e| format!("Failed to stage authlib-injector.jar: {e}"))?;
+    staged
+        .write_all(&bytes)
+        .map_err(|e| format!("Failed to write authlib-injector.jar: {e}"))?;
+    staged
+        .persist(&jar_path)
+        .map_err(|e| format!("Failed to install authlib-injector.jar: {e}"))?;
 
     log::info!("authlib-injector.jar downloaded and cached");
     Ok(jar_path)
+}
+
+#[cfg(test)]
+mod injector_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn serve_once(body: &'static str) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/injector.jar", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(stream.read_u8().await.unwrap());
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn downloads_into_moved_shared_directory_and_reuses_verified_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("moved game files");
+        let hash = format!("{:x}", sha2::Sha256::digest(b"test jar"));
+        let url = serve_once("test jar").await;
+        let path = ensure_authlib_injector(&shared, &url, &hash).await.unwrap();
+        assert_eq!(path, shared.join("authlib-injector/authlib-injector.jar"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"test jar");
+        let cached = ensure_authlib_injector(&shared, "not a URL", &hash)
+            .await
+            .unwrap();
+        assert_eq!(cached, path);
+
+        std::fs::write(&path, b"partial old file").unwrap();
+        let url = serve_once("wrong response").await;
+        let error = ensure_authlib_injector(&shared, &url, &hash)
+            .await
+            .unwrap_err();
+        assert!(error.contains("checksum mismatch"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"partial old file");
+
+        let url = serve_once("test jar").await;
+        assert_eq!(
+            ensure_authlib_injector(&shared, &url, &hash).await.unwrap(),
+            path
+        );
+        assert_eq!(std::fs::read(path).unwrap(), b"test jar");
+    }
 }
 
 /// Fetch the Yggdrasil API metadata and return it as a Base64 string

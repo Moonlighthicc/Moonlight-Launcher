@@ -80,6 +80,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFGQUFFQjYyNkFCQjE5ODMKUldTREdidHFZdXVxcjRKM1p4UFVvSEVpRVV3ZEJaUCtTSVpjd1pKZDZzK1d0b2lYZjRpdjhINkgK",
       "endpoints": [
+        "https://github.com/Moonlighthicc/Moonlight-Launcher/releases/latest/download/latest.json",
         "https://github.com/Moonlighthicc/Moonlight-Launcher/releases/download/Stable/latest.json"
       ],
       "windows": {

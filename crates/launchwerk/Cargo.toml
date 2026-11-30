@@ -8,7 +8,7 @@ description = "Minecraft launcher library for moonlauncher"
 
 [features]
 default = []
-auth = ["dep:reqwest", "dep:aes-gcm", "dep:rand", "dep:sha2", "dep:dirs", "dep:base64", "dep:url", "dep:hkdf", "dep:zeroize"]
+auth = ["dep:reqwest", "dep:aes-gcm", "dep:rand", "dep:sha2", "dep:dirs", "dep:base64", "dep:url", "dep:hkdf", "dep:zeroize", "dep:tempfile"]
 
 [dependencies]
 dashmap = "6.2.1"
@@ -29,6 +29,7 @@ zeroize = { version = "1", optional = true }
 dirs = { version = "6", optional = true }
 base64 = { version = "0.22", optional = true }
 url = { version = "2", optional = true }
+tempfile = { version = "3", optional = true }
 
 [dev-dependencies]
 env_logger = "0.11"

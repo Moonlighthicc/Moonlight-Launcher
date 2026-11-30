@@ -9,8 +9,8 @@ fn read_channel(settings: &Path) -> String {
         .unwrap_or_else(|| "stable".into())
 }
 
-/// Preserve all configured fallbacks. The first endpoint understands channels;
-/// GitHub's latest.json remains a stable fallback for either channel.
+/// Preserve all configured fallbacks. Only a dynamic first endpoint receives a
+/// channel parameter; GitHub release assets are static for either channel.
 pub(crate) fn configure(
     config: &mut serde_json::Value,
     settings: &Path,
@@ -39,7 +39,9 @@ pub(crate) fn configure(
     let mut endpoints = Vec::new();
     for (index, endpoint) in configured.iter().enumerate() {
         let mut url = url::Url::parse(endpoint).map_err(|error| error.to_string())?;
-        if index == 0 {
+        if index == 0
+            && !(url.host_str() == Some("github.com") && url.path().ends_with("/latest.json"))
+        {
             let pairs: Vec<_> = url
                 .query_pairs()
                 .filter(|(key, _)| key != "channel")

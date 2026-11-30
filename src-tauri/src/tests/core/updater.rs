@@ -63,3 +63,19 @@ fn test_override_preserves_query_parameters_without_production_fallback() {
     assert!(configure(&mut value, &settings, Some("not a URL")).is_err());
     assert_eq!(value, previous);
 }
+
+#[test]
+fn bundled_config_uses_published_release_manifest_without_channel_query() {
+    let bundled: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tauri.conf.json")).unwrap();
+    let mut updater = bundled["plugins"]["updater"].clone();
+    let temp = tempfile::tempdir().unwrap();
+    let settings = temp.path().join("settings.cub");
+    std::fs::write(&settings, r#"{"update_channel":"prerelease"}"#).unwrap();
+    configure(&mut updater, &settings, None).unwrap();
+    assert_eq!(updater, bundled["plugins"]["updater"]);
+    assert_eq!(
+        updater["endpoints"][0],
+        "https://github.com/Moonlighthicc/Moonlight-Launcher/releases/latest/download/latest.json"
+    );
+}
