@@ -49,15 +49,11 @@ impl QuiltBatch {
             "https://meta.quiltmc.org/v3/versions/loader/{}",
             game_version
         );
-        let response = HTTP_CLIENT
-            .get(&loader_url)
-            .send()
+        let bytes = crate::utilities::fetch_metadata(&HTTP_CLIENT, &loader_url)
             .await
             .map_err(|e| AquaError::Other(format!("Error fetching Quilt loaders: {}", e)))?;
 
-        let loaders: Vec<QuiltLoaderResponse> = response
-            .json()
-            .await
+        let loaders: Vec<QuiltLoaderResponse> = serde_json::from_slice(&bytes)
             .map_err(|e| AquaError::Other(format!("Error parsing Quilt loaders: {}", e)))?;
 
         // Prefer stable releases (no beta/alpha/rc suffix); fallback to latest otherwise.
@@ -95,13 +91,7 @@ impl QuiltBatch {
             game_version, loader_version
         );
 
-        let profile_text = HTTP_CLIENT
-            .get(&profile_url)
-            .send()
-            .await
-            .map_err(|e| AquaError::Other(format!("Error fetching Quilt profile: {}", e)))?
-            .text()
-            .await
+        let profile_text = String::from_utf8(crate::utilities::fetch_metadata(&HTTP_CLIENT, &profile_url).await?)
             .map_err(|e| AquaError::Other(format!("Error reading Quilt profile: {}", e)))?;
 
         let profile: QuiltProfile = serde_json::from_str(&profile_text)

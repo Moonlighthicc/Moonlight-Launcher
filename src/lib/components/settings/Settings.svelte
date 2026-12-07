@@ -20,12 +20,14 @@
 	import { listThemes } from "$lib/api/themeManager";
 	import ThemeSelector from "./ThemeSelector.svelte";
 	import AppearanceSettings from "./AppearanceSettings.svelte";
+	import TileSettingsPanel from "$lib/components/instances/InstanceView/TileSettingsPanel.svelte";
 	import Icon from "$lib/icons/Icon.svelte";
 	import {
 		getJreVersions,
 		installJre,
 		uninstallJre,
 		getAvailableJreVendors,
+		openUrl,
 	} from "$lib/api/cubicApi";
 	import type { JreStatus, ThemeEntry } from "$lib/types/types";
 	import AuthorshipSection from "./AuthorshipSection.svelte";
@@ -239,7 +241,7 @@
 
 	<div class="qm-scroll" data-tutorial="settings-scroll">
 		{#if currentTab === "launcher"}
-			<div class="section-group">
+			<div class="settings-card-list">
 				<CollapsibleSection
 					title={t("settings.launcher.generalTitle")}
 					iconName="nav:sliders"
@@ -332,11 +334,11 @@
 		{/if}
 
 		{#if currentTab === "personalize"}
-			<div class="section-group">
+			<div class="settings-card-list">
 				<CollapsibleSection
-					title={t("settings.interface.title")}
-					iconName="ui:interface"
-					storageKey="section_interface"
+					title={t("settings.launcher.themes")}
+					iconName="nav:pencil"
+					storageKey="section_theme_picker"
 				>
 					<ThemeSelector
 						themes={availableThemes}
@@ -350,15 +352,16 @@
 						}}
 						onrefresh={loadThemes}
 					/>
-					<InterfaceSettings onsave={handlePersonalizationSave} />
 				</CollapsibleSection>
 				<CollapsibleSection
-					title={t("settings.launcher.appearance.groupSliders")}
-					iconName="nav:pencil"
-					storageKey="section_themes"
+					title={t("settings.interface.title")}
+					iconName="ui:interface"
+					storageKey="section_interface"
 				>
-					<AppearanceSettings onsave={handlePersonalizationSave} />
+					<InterfaceSettings onsave={handlePersonalizationSave} />
 				</CollapsibleSection>
+				<AppearanceSettings />
+				<TileSettingsPanel onsave={handlePersonalizationSave} />
 				<CollapsibleSection
 					title={t("settings.personalize.notificationsTitle")}
 					iconName="ui:bell"
@@ -370,7 +373,7 @@
 		{/if}
 
 		{#if currentTab === "minecraft"}
-			<div class="section-group">
+			<div class="settings-card-list">
 				<CollapsibleSection
 					title={t("settings.minecraft.perfTitle")}
 					iconName="instance:database"
@@ -529,7 +532,7 @@
 		{/if}
 
 		{#if currentTab === "java"}
-			<div class="section-group">
+			<div class="settings-card-list">
 				<CollapsibleSection
 					title={t("settings.java.runtimesTitle")}
 					iconName="instance:terminal"
@@ -692,22 +695,6 @@
 		display: none;
 		width: 0;
 		height: 0;
-	}
-
-	.section-group {
-		border: 1px solid var(--border-color);
-		border-radius: var(--launcher-radius);
-		overflow: hidden;
-		margin-bottom: calc(16px * var(--cubic-interface-gap-factor, 1));
-	}
-
-	.section-group :global(.cs-root) {
-		border: none;
-		border-bottom: 1px solid var(--border-color);
-	}
-
-	.section-group :global(.cs-root:last-child) {
-		border-bottom: none;
 	}
 
 	.qm-field {

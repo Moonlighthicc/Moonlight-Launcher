@@ -3,15 +3,42 @@ use super::*;
 #[test]
 fn recommended_ram_leaves_room_for_the_os() {
     for (total, expected) in [
+        (1, (1, 1)),
         (2, (1, 1)),
-        (4, (1, 1)),
+        (4, (1, 2)),
+        (6, (1, 3)),
         (8, (1, 5)),
-        (13, (2, 9)),
-        (16, (3, 12)),
-        (32, (4, 26)),
+        (12, (1, 7)),
+        (16, (2, 8)),
+        (24, (2, 10)),
+        (32, (3, 12)),
+        (64, (3, 12)),
     ] {
         assert_eq!(SettingsManager::recommended_ram_limits(total), expected);
     }
+}
+
+#[test]
+fn recommended_ram_rounds_typical_hardware_reservations() {
+    const GIB: u64 = 1024_u64.pow(3);
+    for (total, min, max) in [(8, 1, 5), (16, 2, 8), (32, 3, 12)] {
+        assert_eq!(
+            SettingsManager::recommended_ram_for_bytes(u64::from(total) * GIB - GIB / 4),
+            (total, min, max)
+        );
+    }
+    assert_eq!(SettingsManager::recommended_ram_for_bytes(0), (1, 1, 1));
+}
+
+#[test]
+fn manual_ram_limits_still_take_precedence_when_auto_is_off() {
+    let settings = SettingsManager {
+        use_recommended_ram: false,
+        min_memory: 1536,
+        max_memory: 14336,
+        ..SettingsManager::default()
+    };
+    assert_eq!(settings.effective_memory(), (1536, 14336));
 }
 
 #[test]

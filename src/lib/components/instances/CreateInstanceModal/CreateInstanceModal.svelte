@@ -17,7 +17,7 @@
 	import { isVersionDownloading } from "$lib/state/downloadState.svelte";
 	import {
 		downloads,
-		getOverallPct,
+		downloadSummary,
 		pendingVersionDownloads as pendingDownloads,
 		trackConnecting,
 	} from "$lib/state/downloadQueueState.svelte";
@@ -322,7 +322,7 @@
 		>
 			{#if loading}<Loading size={16} />{:else}<Icon name="nav:create" size={16} />{/if}
 			{creatingVersion
-				? `${t("versionDownloader.downloading")} ${createProgress ? getOverallPct(createProgress) : 0}%`
+				? downloadSummary(createProgress ?? undefined)
 				: loading
 				? t("createInstance.creatingBtn")
 				: t("createInstance.createBtn")}

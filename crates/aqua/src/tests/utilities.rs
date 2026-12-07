@@ -1,5 +1,34 @@
 use super::*;
 
+#[tokio::test]
+async fn resumes_verified_file_after_body_disconnect() {
+    use tokio::io::AsyncReadExt;
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/file", server.local_addr().unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    let serve = async {
+        for resumed in [false, true] {
+            let (mut socket, _) = server.accept().await.unwrap();
+            let mut headers = Vec::new();
+            while !headers.ends_with(b"\r\n\r\n") { headers.push(socket.read_u8().await.unwrap()); }
+            if resumed {
+                assert!(String::from_utf8_lossy(&headers).to_lowercase().contains("range: bytes=1-"));
+                socket.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1-2/3\r\nContent-Length: 2\r\n\r\nbc").await.unwrap();
+            } else {
+                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\na").await.unwrap();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    };
+    let transfer = download_file(&url, &path, "a9993e364706816aba3e25717850c26c9cd0d89d", Some(3), None);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let (_, result) = tokio::join!(serve, transfer);
+        result.unwrap();
+    }).await.unwrap();
+    assert_eq!(tokio::fs::read(path).await.unwrap(), b"abc");
+}
+
 #[test]
 fn download_backoff_gives_the_connection_time_to_recover() {
     assert_eq!(download_retry_delay(1, 0), Duration::from_secs(1));

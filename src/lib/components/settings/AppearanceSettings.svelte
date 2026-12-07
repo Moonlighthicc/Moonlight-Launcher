@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { t } from "$lib/i18n";
-	import TileSettingsPanel from "$lib/components/instances/InstanceView/TileSettingsPanel.svelte";
 	import DockPicker from "./DockPicker.svelte";
+	import ToggleSwitch from "$lib/components/ui/ToggleSwitch.svelte";
+	import { appearance, setQuickActionsDisabled } from "$lib/state/appearanceState.svelte";
+	import { floatingEdges, floatingSizes, isSidebarPositionLocked, libraryActionPositions, libraryViews, setFloatingSidebarLength, setSidebarFloating, setSidebarPositionLocked, updateWorkspaceAppearance, workspaceAppearance } from "$lib/state/workspaceAppearance.svelte";
 	import {
 		sidebarLayout,
 		setSidebarPlacement,
@@ -12,9 +14,9 @@
 	import {
 		panelLayout,
 		setGamePanelDock,
+		setPanelOrientationLocked,
 		type GamePanelDock,
 	} from "$lib/state/panelLayoutState.svelte";
-	let { onsave }: { onsave: () => unknown } = $props();
 	const SIDEBAR_CELLS: SidebarCell[] = [
 		"top-start",
 		"top-end",
@@ -51,9 +53,28 @@
 			area: SIDEBAR_AREAS[value],
 		})),
 	);
+	const floatingDockCells = $derived(floatingEdges.map((value) => ({
+		value,
+		label: t(`settings.launcher.appearance.docks.${value}`),
+		area: value === "top" ? "1 / 1 / 2 / 5" : value === "bottom" ? "4 / 1 / 5 / 5" : SIDEBAR_AREAS[value],
+	})));
 	const sidebarCell = $derived(
 		cellOf(sidebarLayout.dock, sidebarLayout.align),
 	);
+	const sidebarPositionLocked = $derived(isSidebarPositionLocked());
+	const floatingAcross = $derived(workspaceAppearance.edge === "top" || workspaceAppearance.edge === "bottom");
+	const lengthKey = $derived(floatingAcross ? "horizontalLength" : "verticalLength");
+	const length = $derived(workspaceAppearance[lengthKey]);
+
+	function setPlacement(cell: string) {
+		if (workspaceAppearance.floating) {
+			const edge = floatingEdges.find((edge) => edge === cell);
+			if (edge && edge !== workspaceAppearance.edge) updateWorkspaceAppearance({ edge, offset: 0.5 });
+		} else {
+			const { dock, align } = placementOf(cell as SidebarCell);
+			setSidebarPlacement(dock, align);
+		}
+	}
 	const gameDockCells = $derived(
 		GAME_DOCKS.map((value) => ({
 			value,
@@ -63,28 +84,52 @@
 	);
 </script>
 
-<div class="appearance-settings settings-controls">
-	<TileSettingsPanel {onsave} />
-	<div class="ap-field">
+<div class="settings-controls">
+	<section class="settings-card" aria-labelledby="workspace-options-title">
+		<h3 class="settings-card-title" id="workspace-options-title">{t("workspace.title")}</h3>
+		<div class="option-grid">
+			{@render choice("workspace.libraryView", libraryViews, workspaceAppearance.libraryView, (libraryView) => updateWorkspaceAppearance({ libraryView }))}
+			{@render choice("workspace.libraryActions", libraryActionPositions, workspaceAppearance.libraryActions, (libraryActions) => updateWorkspaceAppearance({ libraryActions }))}
+		</div>
+		{@render toggle("workspace.doubleClickLaunch", workspaceAppearance.doubleClickLaunch, (doubleClickLaunch) => updateWorkspaceAppearance({ doubleClickLaunch }))}
+		<div class="ap-field">
+			<label class="ap-label check">
+				<ToggleSwitch checked={workspaceAppearance.floating}
+							onchange={(event) => setSidebarFloating(event.currentTarget.checked)} />
+				{t("workspace.floating")}
+			</label>
+			<span class="ap-hint">{t("workspace.floatingHint")}</span>
+		</div>
+	<fieldset class="ap-field dock-controls" disabled={sidebarPositionLocked}>
 		<span class="ap-label">
 			<span>{t("settings.launcher.appearance.dockTitle")}</span>
 		</span>
 		<DockPicker
 			id="sidebar-dock"
 			label={t("settings.launcher.appearance.dockTitle")}
-			value={sidebarCell}
-			options={sidebarDockCells}
+			value={workspaceAppearance.floating ? workspaceAppearance.edge : sidebarCell}
+			options={workspaceAppearance.floating ? floatingDockCells : sidebarDockCells}
 			columns={4}
 			rows={4}
-			onchange={(value) => {
-				const placement = placementOf(value as SidebarCell);
-				setSidebarPlacement(placement.dock, placement.align);
-			}}
+			onchange={setPlacement}
 		/>
-		<span class="ap-hint">
+		{#if !workspaceAppearance.floating}<span class="ap-hint">
 			{t("settings.launcher.appearance.dockHint")}
-		</span>
-	</div>
+		</span>{/if}
+	</fieldset>
+		{#if workspaceAppearance.floating}
+			<fieldset class="option-grid dock-controls" disabled={sidebarPositionLocked || panelLayout.locked}>
+				{@render choice("workspace.size", floatingSizes, workspaceAppearance.size, (size) => updateWorkspaceAppearance({ size }))}
+				<label class="ap-field">
+					<span class="ap-label">{t(floatingAcross ? "workspace.panelWidth" : "workspace.panelHeight")} <span>{length}%</span></span>
+					<input type="range" min="30" max="100" value={length} class="qm-range-input"
+						style:--range-fill={`${(length - 30) / 70 * 100}%`}
+						oninput={(event) => setFloatingSidebarLength(floatingAcross ? "horizontal" : "vertical", event.currentTarget.valueAsNumber)} />
+				</label>
+			</fieldset>
+		{/if}
+		{@render toggle(workspaceAppearance.floating ? "workspace.lockFloatingPosition" : "workspace.lockSidebarPosition", sidebarPositionLocked, setSidebarPositionLocked)}
+		{@render toggle("workspace.showSidebarLock", workspaceAppearance.showSidebarLock, (showSidebarLock) => updateWorkspaceAppearance({ showSidebarLock }))}
 
 	<div class="ap-field">
 		<span class="ap-label"
@@ -104,22 +149,53 @@
 			>{t("settings.launcher.appearance.gameDockHint")}</span
 		>
 	</div>
+		{@render toggle("settings.launcher.appearance.disableInstanceQuickActions", appearance.quickActionsDisabled, setQuickActionsDisabled, true)}
+		{@render toggle("settings.launcher.appearance.lockPanels", panelLayout.locked, setPanelOrientationLocked, true)}
+	</section>
 </div>
 
-<style>
-	.appearance-settings {
-		display: flex;
-		flex-direction: column;
-		gap: calc(14px * var(--cubic-interface-gap-factor, 1));
-		padding-top: 10px;
-	}
+{#snippet toggle(key: string, checked: boolean, change: (checked: boolean) => void, showHint = false)}
+	<label class="ap-label check">
+		<ToggleSwitch {checked} onchange={(event) => change(event.currentTarget.checked)} />
+		<span>{t(key)}
+			{#if showHint}<span class="ap-hint">{t(`${key}Hint`)}</span>{/if}
+		</span>
+	</label>
+{/snippet}
 
+{#snippet choice<T extends string>(label: string, values: readonly T[], value: T, change: (value: T) => void)}
+	<label class="ap-field">
+		<span class="ap-label">{t(label)}</span>
+		<select {value} onchange={(event) => {
+			const selected = values.find((option) => option === event.currentTarget.value);
+			if (selected !== undefined) change(selected);
+		}}>
+			{#each values as option}<option value={option}>{t(`workspace.options.${option}`)}</option>{/each}
+		</select>
+	</label>
+{/snippet}
+
+<style>
 	.ap-field {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
 		min-width: 0;
 	}
+	.dock-controls { border: 0; margin: 0; padding: 0; min-width: 0; }
+	.dock-controls:disabled { opacity: .55; }
+	.option-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); }
+	.option-grid select {
+		min-width: 0;
+		min-height: 36px;
+		padding: 4px 8px;
+		border: 1px solid var(--border);
+		border-radius: var(--launcher-control-radius);
+		background: var(--bg-input);
+		color: var(--text-primary);
+		font: inherit;
+	}
+	.check { cursor: pointer; }
 
 	/* Nombre y valor van juntos, sin separarse a los bordes. */
 	.ap-label {

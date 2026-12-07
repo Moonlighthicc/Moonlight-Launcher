@@ -4,7 +4,9 @@
 	import Icon from "$lib/icons/Icon.svelte";
 	import Trash from "$lib/icons/Trash.svelte";
 	import InstanceAvatar from "$lib/components/instances/InstanceAvatar.svelte";
+	import InstanceLaunchHint from "$lib/components/instances/InstanceLaunchHint.svelte";
 	import { appearance } from "$lib/state/appearanceState.svelte";
+	import { sidebarMarqueeMotion } from "$lib/utils/sidebarMarquee";
 
 	let {
 		instance,
@@ -14,16 +16,18 @@
 		ondelete,
 		onpointerdown,
 		dragging = false,
+		launchArmed = false,
 		rightDock = false,
 	}: {
 		instance: InstanceDto;
 		selected: boolean;
-		onselect: () => void;
+		onselect: (event: MouseEvent | KeyboardEvent) => void;
 		onedit: () => void;
 		ondelete: () => void;
 		onpointerdown?: (event: PointerEvent) => void;
 		/** Esta fila es la que se está arrastrando: queda como hueco translúcido. */
 		dragging?: boolean;
+		launchArmed?: boolean;
 		rightDock?: boolean;
 	} = $props();
 
@@ -96,20 +100,8 @@
 			node.style.setProperty("--marquee-start-inset", `${startInset}px`);
 			node.classList.add("scrolling");
 
-			const previousCycle = Math.max(4000, (dist / 28 + 3) * 1000);
-			const startPause = previousCycle * 0.18;
-			const travel = previousCycle * 0.31 * 1.15;
-			const endPause = previousCycle * 0.07;
-			const duration = startPause + 2 * travel + endPause;
-			const start = "translateX(0)";
-			const end = `translateX(${offset}px)`;
-			animation = inner.animate([
-				{ transform: start, offset: 0 },
-				{ transform: start, offset: startPause / duration, easing: "ease-in-out" },
-				{ transform: end, offset: (startPause + travel) / duration },
-				{ transform: end, offset: (startPause + travel + endPause) / duration, easing: "ease-in-out" },
-				{ transform: start, offset: 1 },
-			], { duration, iterations: Infinity });
+			const { keyframes, duration } = sidebarMarqueeMotion(offset);
+			animation = inner.animate(keyframes, { duration, iterations: Infinity });
 			if (progress != null) animation.currentTime = progress * duration;
 		};
 		const observer = new ResizeObserver(measure);
@@ -156,14 +148,18 @@
 	data-instance-uuid={instance.uuid}
 	onclick={onselect}
 	onkeydown={(e) => {
-		if (e.key === "Enter" || e.key === " ") onselect();
+		if (e.target !== e.currentTarget || e.repeat || (e.key !== "Enter" && e.key !== " ")) return;
+		onselect(e);
+		e.preventDefault();
 	}}
 	role="button"
 	tabindex="0"
-	title={instance.name}
+	title={launchArmed ? t("library.clickAgainToPlay") : instance.name}
+	aria-describedby={launchArmed ? `sidebar-launch-${instance.uuid}` : undefined}
 >
 	<div class="instance-icon">
 		<InstanceAvatar icon={instance.icon} loader={instance.loader} alt={instance.name} size={24} {selected} />
+		{#if launchArmed}<InstanceLaunchHint descriptionId={`sidebar-launch-${instance.uuid}`} />{/if}
 		{#if isRunning}
 			<span
 				class="status-dot"
@@ -296,7 +292,7 @@
 		color: var(--text-primary);
 	}
 
-	.instance-icon img {
+	.instance-icon :global(img) {
 		-webkit-user-drag: none;
 		user-select: none;
 		display: block;

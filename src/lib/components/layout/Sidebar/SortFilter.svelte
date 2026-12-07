@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from "$lib/i18n";
+	import { POPOVER_MARGIN, sidebarFlyoutAnchor, sidebarPopover, sidebarPopoverStyle } from "$lib/utils/popoverPlacement";
 	import {
 		SORT_KEYS,
 		chooseSort,
@@ -12,7 +13,7 @@
 	let open = $state(false);
 	let button: HTMLButtonElement | undefined = $state();
 	let menu: HTMLDivElement | undefined = $state();
-	let pos = $state({ left: 0, top: 0, up: false });
+	let menuStyle = $state("");
 
 	const MENU_W = 214;
 	const MENU_H = 4 * 36 + 16;
@@ -48,19 +49,16 @@
 			open = false;
 			return;
 		}
-		const rect = button?.getBoundingClientRect();
-		if (rect) {
-			const up = rect.bottom + MENU_H + 8 > window.innerHeight;
-			pos = {
-				left: Math.max(
-					8,
-					Math.min(window.innerWidth - MENU_W - 8, rect.right - MENU_W),
-				),
-				top: up ? rect.top - 6 : rect.bottom + 6,
-				up,
-			};
-		}
 		open = true;
+	}
+
+	function positionMenu() {
+		if (!button) return;
+		const viewport = { width: window.innerWidth, height: window.innerHeight };
+		const width = Math.min(MENU_W, viewport.width - 2 * POPOVER_MARGIN);
+		const position = sidebarPopover(sidebarFlyoutAnchor(button), viewport,
+			{ width, height: MENU_H, maxHeight: MENU_H }, { side: "none", up: false, alignRight: true });
+		menuStyle = `${sidebarPopoverStyle(position)};width:${width}px;--sort-enter-y:${position.y}px`;
 	}
 
 	function pick(key: SortKey) {
@@ -69,6 +67,7 @@
 
 	$effect(() => {
 		if (!open) return;
+		positionMenu();
 		const onDown = (event: PointerEvent) => {
 			const target = event.target as Node;
 			if (menu?.contains(target) || button?.contains(target)) return;
@@ -81,10 +80,12 @@
 		window.addEventListener("keydown", onKey);
 		const onBlur = () => (open = false);
 		window.addEventListener("blur", onBlur);
+		window.addEventListener("resize", positionMenu);
 		return () => {
 			window.removeEventListener("pointerdown", onDown, true);
 			window.removeEventListener("keydown", onKey);
 			window.removeEventListener("blur", onBlur);
+			window.removeEventListener("resize", positionMenu);
 		};
 	});
 </script>
@@ -145,10 +146,7 @@
 		class="sort-menu"
 		role="menu"
 		aria-label={t("sidebar.sort.title")}
-		style:left="{pos.left}px"
-		style:top="{pos.top}px"
-		style:width="{MENU_W}px"
-		style:transform={pos.up ? "translateY(-100%)" : undefined}
+		style={menuStyle}
 	>
 		{#each SORT_KEYS as key (key)}
 			{@const active = sidebarLayout.sortMode === key}
@@ -223,6 +221,8 @@
 
 	.sort-menu {
 		position: fixed;
+		box-sizing: border-box;
+		overflow-y: auto;
 		z-index: 3000;
 		display: flex;
 		flex-direction: column;
@@ -238,16 +238,17 @@
 	@keyframes sort-pop {
 		from {
 			opacity: 0;
-			margin-top: 4px;
+			translate: 0 var(--sort-enter-y);
 		}
 		to {
 			opacity: 1;
-			margin-top: 0;
+			translate: 0 0;
 		}
 	}
 
 	.sort-item {
 		display: flex;
+		flex-shrink: 0;
 		align-items: center;
 		justify-content: space-between;
 		gap: 10px;

@@ -5,6 +5,7 @@
 	import { markLocalSettingsChange } from "$lib/api/launcherService";
 	import { getAccountProvider } from "$lib/utils/accountProviders";
 	import { windowSlide } from "$lib/utils/animations";
+	import { POPOVER_MARGIN, sidebarFlyoutAnchor, sidebarPopover, sidebarPopoverStyle } from "$lib/utils/popoverPlacement";
 	import { accountAvatar, createAvatarRefreshSession } from "$lib/state/avatarCache.svelte";
 	import AccountAvatar from "$lib/components/profiles/AccountAvatar.svelte";
 
@@ -42,11 +43,18 @@
 
 	// Пересчитываем позицию при каждом открытии, чтобы она не устаревала
 	// после смены стороны панели, изменения окна или перетаскивания.
-	$effect(() => {
-		if (!open) return;
-		const rect = anchor.getBoundingClientRect();
+	function positionMenu() {
+		const rect = sidebarFlyoutAnchor(anchor);
 		const vw = window.innerWidth;
 		const vh = window.innerHeight;
+		if (rect.dock) {
+			const width = Math.min(WIDTH, vw - 2 * POPOVER_MARGIN);
+			const maxHeight = Math.min(vh / 2, 320);
+			const position = sidebarPopover(rect, { width: vw, height: vh },
+				{ width, height: maxHeight, maxHeight }, { side: "none", up: placement === "up", alignRight: false });
+			style = `${sidebarPopoverStyle(position)};width:${width}px`;
+			return;
+		}
 		const clampLeft = Math.max(8, Math.min(rect.left, vw - WIDTH - 8));
 		if (placement === "up")
 			style = `left:${clampLeft}px;bottom:${vh - rect.top + 6}px;`;
@@ -59,6 +67,12 @@
 			const right = Math.min(vw - rect.left + 8, vw - WIDTH - 8);
 			style = `right:${Math.max(8, right)}px;bottom:${Math.max(8, vh - rect.bottom)}px;`;
 		}
+	}
+	$effect(() => {
+		if (!open) return;
+		positionMenu();
+		window.addEventListener("resize", positionMenu);
+		return () => window.removeEventListener("resize", positionMenu);
 	});
 
 

@@ -28,20 +28,25 @@
 }
 
 .qm-close-btn {
-	background: none;
-	border: none;
+	min-width: 32px;
+	min-height: 32px;
+	border-radius: var(--launcher-control-radius);
+	background: var(--launcher-surface);
+	border: 1px solid var(--border);
 	color: var(--text-muted);
 	cursor: pointer;
 	font-size: 1.2rem;
 	transition: color 0.2s;
 }
 
-.qm-close-btn:hover {
+.qm-close-btn:is(:hover, :focus-visible) {
+	background: var(--launcher-item-hover);
 	color: var(--text-primary);
 }
 
 .qm-tabs {
 	display: flex;
+	overflow-x: auto;
 	padding: 0 10px;
 	background: var(--bg-sidebar);
 	border-bottom: var(--border-width) solid var(--border-color);
@@ -58,7 +63,7 @@
 	font-size: var(--font-size-sm);
 	font-weight: var(--font-weight-medium);
 	border-bottom: 2px solid transparent;
-	transition: all 0.2s;
+	transition: background-color .15s, color .15s, border-color .15s;
 }
 
 .qm-tab-btn.active {

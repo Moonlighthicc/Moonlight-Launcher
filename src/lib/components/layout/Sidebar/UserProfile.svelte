@@ -5,6 +5,7 @@
 	import { t } from "$lib/i18n";
 	import AccountSwitchChevron from "./AccountSwitchChevron.svelte";
 	import AccountAvatar from "$lib/components/profiles/AccountAvatar.svelte";
+	import ProfileName from "./ProfileName.svelte";
 
 	let {
 		username,
@@ -42,12 +43,11 @@
 		<AccountAvatar {avatarSvg} {username} />
 	</div>
 	<div class="user-info">
-		<span class="user-name" title={`${username} (${userTypeLabel})`}>
-			{username}
-			<span class="user-type" class:premium={isPremium}>
-				({userTypeLabel})
-			</span>
-		</span>
+		<ProfileName {username} title={`${username} (${userTypeLabel})`}>
+			{#snippet suffix()}
+				<span class="user-type" class:premium={isPremium}>({userTypeLabel})</span>
+			{/snippet}
+		</ProfileName>
 	</div>
 	<button
 		type="button"
@@ -127,21 +127,14 @@
 	}
 
 	.user-info {
-		display: flex;
 		flex: 1;
 		min-width: 0;
-		overflow: hidden;
-	}
-
-	.user-name {
 		font-size: 0.82rem;
 		font-weight: 600;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
 	}
 
 	.user-type {
+		margin-inline-start: 0.3em;
 		font-size: 0.72rem;
 		font-weight: 500;
 		color: var(--text-secondary);

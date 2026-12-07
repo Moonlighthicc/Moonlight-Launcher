@@ -131,6 +131,7 @@ impl DownloadQueue {
             emit(AppEvent::DError {
                 version: version.clone(),
                 message: e.to_string().into(),
+                retry: None,
             });
             return;
         }
@@ -310,6 +311,14 @@ impl DownloadQueue {
         let mut retries = self.pack_retries.lock().expect("pack retries lock poisoned");
         let Some(waiter) = retries.remove(version) else { return false };
         let label = Arc::<str>::from(version);
+        // Keep the retry lock until the resume events have been published: a
+        // fast second failure must not announce itself before this attempt.
+        if waiter.is_closed() {
+            if let Some(mut state) = self.active.get_mut(&label) {
+                state.stage = Cow::Borrowed("error");
+            }
+            return false;
+        }
         if let Some(mut state) = self.active.get_mut(&label) {
             state.status = DownloadStatus::Downloading;
             state.stage = Cow::Borrowed("resuming");
@@ -332,7 +341,7 @@ impl DownloadQueue {
             state.status = DownloadStatus::Error(message.clone());
             drop(state);
             retries.insert(label.clone(), tx);
-            emit(AppEvent::DError { version: label.clone(), message: message.into() });
+            emit(AppEvent::DError { version: label.clone(), message: message.into(), retry: Some("pack") });
         }
         rx.await.unwrap_or(false)
     }
@@ -478,6 +487,7 @@ impl DownloadQueue {
                         queue,
                         &version,
                         format!("Could not complete batch {}: {:?}", version, e),
+                        None,
                     );
                 }
             }
@@ -525,6 +535,7 @@ impl DownloadQueue {
             };
 
             result?;
+            set_tracked_stage(&version, "finishing", Some(version.to_string()));
             version_installation::finish(&shared_dir, &version).await?;
             Ok::<_, aqua::AquaError>(())
         }
@@ -549,6 +560,7 @@ impl DownloadQueue {
                     queue,
                     &version,
                     format!("Could not download {}: {:?}", version, e),
+                    Some("version"),
                 );
             }
         }
@@ -564,7 +576,7 @@ impl DownloadQueue {
         game_version: String,
         loader_version: String,
     ) -> Result<(), aqua::AquaError> {
-        emit_stage(
+        set_tracked_stage(
             &version,
             "resolving",
             Some(format!("Fabric loader {}", loader_version)),
@@ -572,10 +584,13 @@ impl DownloadQueue {
 
         let (batch, base) = tokio::join!(
             aqua::FabricBatch::new(&shared_dir, &game_version, &loader_version),
-            download_base_mc(version.clone(), &game_version, manager, queue),
+            async {
+                let base = download_base_mc(version.clone(), &game_version, manager, queue).await;
+                set_tracked_stage(&version, "resolving", Some(format!("Fabric {loader_version}")));
+                base
+            },
         );
         let loader = async {
-            set_tracked_stage(&version, "resolving", Some(format!("Fabric {loader_version}")));
             let batch = batch?;
             let handle = manager.prepare_batch(Box::new(batch)).await?;
             download_with_progress(version.clone(), handle, queue.clone()).await
@@ -594,7 +609,7 @@ impl DownloadQueue {
         game_version: String,
         loader_version: String,
     ) -> Result<(), aqua::AquaError> {
-        emit_stage(
+        set_tracked_stage(
             &version,
             "resolving",
             Some(format!("Quilt loader {}", loader_version)),
@@ -613,14 +628,14 @@ impl DownloadQueue {
         queue: &Arc<DownloadQueue>,
         version: Arc<str>,
     ) -> Result<(), aqua::AquaError> {
-        emit_stage(&version, "resolving", Some("OptiFine".into()));
+        set_tracked_stage(&version, "resolving", Some("OptiFine".into()));
         let release = crate::commands::optifine::resolve_version(&version)
             .await
             .map_err(aqua::AquaError::Other)?;
         let (base, _) = aqua::resolve_version_data(&release.game_version).await?;
         let java_version = base.java_version;
         if !JavaManager::is_installed(java_version) {
-            emit_stage(
+            set_tracked_stage(
                 &version,
                 "jre",
                 Some(format!("Java {java_version} for OptiFine")),
@@ -634,7 +649,7 @@ impl DownloadQueue {
             download_with_progress(version.clone(), handle, queue.clone()).await?;
         }
         download_base_mc(version.clone(), &release.game_version, manager, queue).await?;
-        emit_stage(&version, "resolving", Some("OptiFine installer".into()));
+        set_tracked_stage(&version, "resolving", Some("OptiFine installer".into()));
         let batch = aqua::OptiFineBatch::new(
             &shared_dir,
             release,
@@ -668,7 +683,7 @@ impl DownloadQueue {
         // Ensure a suitable Java runtime is installed, making the download visible.
         if !java_pref.iter().any(|v| JavaManager::is_installed(*v)) {
             let java_version = java_pref[0];
-            emit_stage(
+            set_tracked_stage(
                 &version,
                 "jre",
                 Some(format!("Java {} for Forge {}", java_version, version)),
@@ -698,11 +713,14 @@ impl DownloadQueue {
         let installer_url = aqua::ForgeBatch::resolve_installer_url(gv, fv);
         // Fetch and unpack the installer concurrently; its processors still require the base client.
         let (base, batch) = tokio::join!(
-            download_base_mc(version.clone(), gv, manager, queue),
+            async {
+                let base = download_base_mc(version.clone(), gv, manager, queue).await;
+                set_tracked_stage(&version, "resolving", Some(format!("Forge {fv}")));
+                base
+            },
             aqua::ForgeBatch::new(&shared_dir, gv, fv, &installer_url, Some(java_path)),
         );
         base?;
-        set_tracked_stage(&version, "resolving", Some(format!("Forge {fv}")));
         let batch = batch?;
         let handle = manager.prepare_batch(Box::new(batch)).await?;
         download_with_progress(version, handle, queue.clone()).await
@@ -730,7 +748,7 @@ impl DownloadQueue {
 
         if !java_pref.iter().any(|v| JavaManager::is_installed(*v)) {
             let java_version = java_pref[0];
-            emit_stage(
+            set_tracked_stage(
                 &version,
                 "jre",
                 Some(format!("Java {} for NeoForge {}", java_version, version)),
@@ -759,11 +777,14 @@ impl DownloadQueue {
 
         let installer_url = aqua::NeoForgeBatch::resolve_installer_url(nv);
         let (base, batch) = tokio::join!(
-            download_base_mc(version.clone(), gv, manager, queue),
+            async {
+                let base = download_base_mc(version.clone(), gv, manager, queue).await;
+                set_tracked_stage(&version, "resolving", Some(format!("NeoForge {nv}")));
+                base
+            },
             aqua::NeoForgeBatch::new(&shared_dir, gv, nv, &installer_url, Some(java_path)),
         );
         base?;
-        set_tracked_stage(&version, "resolving", Some(format!("NeoForge {nv}")));
         let batch = batch?;
         let handle = manager.prepare_batch(Box::new(batch)).await?;
         download_with_progress(version, handle, queue.clone()).await
@@ -799,15 +820,17 @@ pub(crate) fn finish_cancelled_work(label: &Arc<str>) {
     DownloadQueue::get().finish_cancelled(label);
 }
 
-fn emit_and_set_error(queue: &DownloadQueue, version: &Arc<str>, msg: String) {
+fn emit_and_set_error(queue: &DownloadQueue, version: &Arc<str>, msg: String, retry: Option<&'static str>) {
     error!("{}", msg);
+    if let Some(mut state) = queue.active.get_mut(version) {
+        state.status = DownloadStatus::Error(msg.clone());
+        if retry == Some("version") { state.stage = Cow::Borrowed("version-error"); }
+    }
     emit(AppEvent::DError {
         version: version.clone(),
         message: CompactString::from(&*msg),
+        retry,
     });
-    if let Some(mut state) = queue.active.get_mut(version) {
-        state.status = DownloadStatus::Error(msg);
-    }
 }
 
 fn emit_stage(version: &Arc<str>, stage: &'static str, info: Option<String>) {
@@ -878,6 +901,7 @@ pub(crate) async fn run_tracked_download(
                 &queue,
                 &label,
                 format!("Could not complete the download: {e}"),
+                None,
             );
             queue.prune();
         }

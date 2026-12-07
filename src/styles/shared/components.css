@@ -1,6 +1,10 @@
 :is(.btn-primary, .btn-secondary, .btn-danger) {
 	min-height: var(--button-height);
 	font-family: inherit;
+	padding: var(--button-padding);
+	border-radius: var(--launcher-control-radius);
+	font-size: var(--font-size-sm);
+	cursor: pointer;
 }
 
 :is(.btn-primary, .btn-secondary, .btn-danger):disabled {
@@ -12,12 +16,7 @@
 	background: var(--accent);
 	color: var(--accent-text);
 	border: var(--border-width) solid transparent;
-	padding: var(--button-padding);
-	border-radius: var(--border-radius-sm);
-	font-size: var(--font-size-sm);
-
 	font-weight: var(--font-weight-bold);
-	cursor: pointer;
 	transition: background var(--transition-normal) ease;
 }
 
@@ -26,15 +25,10 @@
 }
 
 .btn-secondary {
-	background: transparent;
+	background: var(--launcher-surface);
 	border: var(--border-width) solid var(--border);
 	color: var(--text-secondary);
-	padding: var(--button-padding);
-	border-radius: var(--border-radius-sm);
-	font-size: var(--font-size-sm);
-
 	font-weight: var(--font-weight-medium);
-	cursor: pointer;
 	transition:
 		background var(--transition-normal) ease,
 		color var(--transition-normal) ease;
@@ -50,11 +44,7 @@
 	background: rgba(var(--color-error-rgb), 0.1);
 	border: var(--border-width) solid rgba(var(--color-error-rgb), 0.25);
 	color: var(--color-error);
-	padding: var(--button-padding);
-	border-radius: var(--border-radius-sm);
-	font-size: var(--font-size-sm);
 	font-weight: var(--font-weight-medium);
-	cursor: pointer;
 	transition:
 		background var(--transition-normal) ease,
 		color var(--transition-normal) ease;

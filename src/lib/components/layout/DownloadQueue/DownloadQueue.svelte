@@ -16,7 +16,7 @@
 	import DownloadQueueItem from "./DownloadQueueItem.svelte";
 	import ChevronDownIcon from "$lib/icons/ChevronDownIcon.svelte";
 	import { animDuration } from "$lib/utils/animations";
-	import { sidebarPopover, sidebarPopoverStyle } from "$lib/utils/popoverPlacement";
+	import { sidebarFlyoutAnchor, sidebarPopover, sidebarPopoverStyle } from "$lib/utils/popoverPlacement";
 
 	let {
 		popover = false,
@@ -49,7 +49,7 @@
 
 	function updatePopoverPosition() {
 		if (!popover || !rootEl || !bodyEl) return;
-		const rect = (rootEl.querySelector(".sd-header") ?? rootEl).getBoundingClientRect();
+		const rect = sidebarFlyoutAnchor(rootEl.querySelector(".sd-header") ?? rootEl);
 		const width = Math.min(300, window.innerWidth - 16);
 		const maxHeight = Math.min(window.innerHeight * 0.6, 420);
 		const panelHeight = Math.min(bodyEl.scrollHeight + 2, maxHeight);

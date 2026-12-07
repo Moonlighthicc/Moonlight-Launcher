@@ -12,15 +12,11 @@
 	} from "$lib/state/tileDefaults";
 	import {
 		appearance,
+		setGalleryProgress,
 		setSliderMotion,
-		setQuickActionsDisabled,
 		SLIDER_MOTIONS,
 		type SliderMotion,
 	} from "$lib/state/appearanceState.svelte";
-	import {
-		panelLayout,
-		setPanelOrientationLocked,
-	} from "$lib/state/panelLayoutState.svelte";
 	import type { TileSide, TileStyle, TileTextPos } from "$lib/types/types";
 	import {
 		resolveTileSide,
@@ -95,20 +91,14 @@
 			label: t(`settings.launcher.appearance.motion.${value}`),
 		})),
 	);
-	const tileStyleOptions = $derived(
-		STYLES.map((value) => ({
-			value,
-			label: t(`settings.launcher.appearance.tileStyles.${value}`),
-		})),
-	);
 </script>
 
 <div class="appearance-settings tile-settings settings-controls">
 	<section
-		class="ap-group"
+		class="settings-card"
 		aria-label={t("settings.launcher.appearance.groupSliders")}
 	>
-		<h3 class="ap-group-title">
+		<h3 class="settings-card-title">
 			{t("settings.launcher.appearance.groupSliders")}
 		</h3>
 
@@ -475,31 +465,38 @@
 				}}
 			/>
 		</div>
+		{#if appearance.sliderMotion !== "off" && launcherStore.settings.screenshot_interval > 0}
+			<label class="ap-option">
+				<ToggleSwitch checked={appearance.galleryProgress}
+					onchange={(event) => setGalleryProgress(event.currentTarget.checked)} />
+				<span class="ap-option-label">{t("workspace.galleryProgress")}</span>
+			</label>
+		{/if}
 	</section>
 
 	<section
-		class="ap-group"
+		class="settings-card"
 		aria-label={t("settings.launcher.appearance.groupLayout")}
 	>
-		<h3 class="ap-group-title">
+		<h3 class="settings-card-title">
 			{t("settings.launcher.appearance.groupLayout")}
 		</h3>
 
 		<div class="ap-field">
-			<span class="ap-label"
-				><span>{t("settings.launcher.appearance.tileStyle")}</span
-				></span
-			>
-			<SegmentedControl
-				id="tile-style"
-				label={t("settings.launcher.appearance.tileStyle")}
-				value={tileStyle}
-				options={tileStyleOptions}
-				onchange={(value) => {
-					launcherStore.settings.tile_style = value as TileStyle;
-					onsave();
-				}}
-			/>
+			<span class="ap-label" id="tile-style-label">{t("settings.launcher.appearance.tileStyle")}</span>
+			<div class="style-picker" role="group" aria-labelledby="tile-style-label">
+				{#each STYLES as style}
+					<button type="button" class="style-option" aria-pressed={tileStyle === style}
+						onclick={() => {
+							if (tileStyle === style) return;
+							launcherStore.settings.tile_style = style;
+							onsave();
+						}}>
+						<span class="style-preview" data-style={style} aria-hidden="true"><i></i><b></b></span>
+						{t(`settings.launcher.appearance.tileStyles.${style}`)}
+					</button>
+				{/each}
+			</div>
 			<span class="ap-hint"
 				>{t(
 					`settings.launcher.appearance.tileStyleHints.${tileStyle}`,
@@ -669,65 +666,27 @@
 			</div>
 		{/if}
 
-		<label class="ap-option">
-			<ToggleSwitch
-				checked={appearance.quickActionsDisabled}
-				onchange={(event) =>
-					setQuickActionsDisabled(event.currentTarget.checked)}
-			/>
-			<span class="ap-option-copy">
-				<span class="ap-option-label"
-					>{t(
-						"settings.launcher.appearance.disableInstanceQuickActions",
-					)}</span
-				>
-				<span class="ap-hint"
-					>{t(
-						"settings.launcher.appearance.disableInstanceQuickActionsHint",
-					)}</span
-				>
-			</span>
-		</label>
-
-		<label class="ap-option">
-			<ToggleSwitch
-				checked={panelLayout.locked}
-				onchange={(event) =>
-					setPanelOrientationLocked(event.currentTarget.checked)}
-			/>
-			<span class="ap-option-copy">
-				<span class="ap-option-label"
-					>{t("settings.launcher.appearance.lockPanels")}</span
-				>
-				<span class="ap-hint"
-					>{t("settings.launcher.appearance.lockPanelsHint")}</span
-				>
-			</span>
-		</label>
 	</section>
 </div>
 
 <style>
-	/* Стиль как у раздела «Интерфейс» в «Персонализации»: без собственной рамки и отступа. */
+	.style-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 78px), 1fr)); gap: 6px; }
+	.style-option { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 5px 5px 7px; border: 1px solid var(--border); border-radius: var(--launcher-control-radius); background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: .73rem; cursor: pointer; overflow-wrap: anywhere; }
+	.style-option[aria-pressed="true"] { background: var(--launcher-selected); border-color: var(--accent); }
+	.style-preview { position: relative; display: block; height: 32px; border-radius: 4px; background: var(--launcher-surface); overflow: hidden; }
+	.style-preview i, .style-preview b { position: absolute; border-radius: 3px; }
+	.style-preview i { inset: 9px 46% 9px 8%; background: var(--accent); opacity: .46; }
+	.style-preview b { inset: 14px 8% 14px 61%; background: var(--text-secondary); }
+	.style-preview[data-style="glass"] i { inset: 1px; }
+	.style-preview[data-style="glass"] b { inset: 17px 12% 5px; background: var(--bg-main); }
+	.style-preview[data-style="stylish"] i { inset: 6px 8% 17px; }
+	.style-preview[data-style="stylish"] b { inset: 21px 24% 7px; }
+
 	.appearance-settings {
 		display: flex;
 		flex-direction: column;
 		gap: calc(14px * var(--cubic-interface-gap-factor, 1));
 		min-width: 0;
-	}
-
-	.ap-group {
-		display: flex;
-		flex-direction: column;
-		gap: calc(12px * var(--cubic-interface-gap-factor, 1));
-		min-width: 0;
-	}
-
-	.ap-group-title {
-		margin: 0;
-		font-size: 0.8rem;
-		font-weight: 600;
-		color: var(--text-secondary);
 	}
 
 	.ap-field {
@@ -747,6 +706,7 @@
 	}
 
 	output {
+		margin-inline-start: auto;
 		padding: 1px 6px;
 		border: 1px solid var(--border-color);
 		border-radius: var(--border-radius-sm);
@@ -765,7 +725,7 @@
 
 	.ap-hint {
 		display: block;
-		font-size: 0.7rem;
+		font-size: 0.76rem;
 		line-height: 1.45;
 		color: var(--text-muted);
 	}

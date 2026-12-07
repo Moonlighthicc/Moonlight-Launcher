@@ -3,17 +3,20 @@
 	import { getPreviewIconSrc, getLoaderLogo } from "$lib/icons/logos";
 	import InstanceAvatar from "./InstanceAvatar.svelte";
 	import { t } from "$lib/i18n";
-	import { launcherStore, showErrorParsed } from "$lib/state/state.svelte";
+	import { launcherStore } from "$lib/state/state.svelte";
 	import { commitManualOrder, commitPinOrder, orderInstances } from "$lib/state/sidebarLayoutState.svelte";
 	import { InstanceDrag } from "$lib/utils/instanceDrag.svelte";
 	import SortFilter from "$lib/components/layout/Sidebar/SortFilter.svelte";
 	import InstanceDragGhost from "$lib/components/layout/Sidebar/InstanceDragGhost.svelte";
 	import { onDestroy } from "svelte";
 	import { flip } from "svelte/animate";
-	import { isInstanceDownloading, playInstance } from "$lib/api/instancePlay";
+	import { isInstanceDownloading } from "$lib/api/instancePlay";
+	import { cardLaunchPending, InstanceActivation, launchFromCard } from "$lib/utils/instanceActivation.svelte";
+	import InstanceLaunchHint from "./InstanceLaunchHint.svelte";
 	import { InstState, type InstanceDto } from "$lib/types/types";
 	import { formatPlaytime, hasPlaytime } from "$lib/utils/playtime";
 	import { SvelteSet } from "svelte/reactivity";
+	import { libraryViews, updateWorkspaceAppearance, workspaceAppearance } from "$lib/state/workspaceAppearance.svelte";
 
 	let { onselect, oncreate, oninstancemenu }: {
 		onselect: (instance: InstanceDto) => void;
@@ -22,7 +25,7 @@
 	} = $props();
 
 	let search = $state("");
-	const pending = new SvelteSet<string>();
+	const activation = new InstanceActivation();
 	const badCovers = new SvelteSet<string>();
 	const instances = $derived(orderInstances(launcherStore.loadedInstances));
 	const query = $derived(search.trim().toLowerCase());
@@ -56,7 +59,8 @@
 		},
 		onpinchange: () => {},
 	});
-	onDestroy(() => drag.destroy());
+	onDestroy(() => { drag.destroy(); activation.cancel(); });
+	$effect(() => { if (drag.active) activation.cancel(); });
 
 	/**
 	 * Индекс карточки, ближайшей к указателю, в порядке отображения.
@@ -88,12 +92,9 @@
 	const shown = $derived(query ? instances.filter((item) =>
 		`${item.name} ${item.version} ${item.loader}`.toLowerCase().includes(query)) : drag.display);
 
-	async function quickPlay(instance: InstanceDto) {
-		if (pending.has(instance.uuid)) return;
-		pending.add(instance.uuid);
-		try { await playInstance(instance); }
-		catch (error) { showErrorParsed(error); }
-		finally { pending.delete(instance.uuid); }
+	function openMenu(event: MouseEvent, anchor?: HTMLElement) {
+		activation.cancel();
+		oninstancemenu(event, anchor);
 	}
 </script>
 
@@ -101,7 +102,6 @@
 	<div class="library-inner">
 		<header class="library-head">
 			<div>
-				<div class="eyebrow"><img src="/favicon.png" alt="" width="16" height="16" /> MOONLIGHT LAUNCHER</div>
 				<h1 id="library-title">{t("library.title")}</h1>
 				<p>{t("library.description")}</p>
 			</div>
@@ -112,57 +112,74 @@
 
 		{#if instances.length}
 			<div class="toolbar">
-				<div class="heading">{t("sidebar.yourInstances")} <span class="total">{instances.length}</span></div>
+				<div class="heading">{t("sidebar.yourInstances")} <span class="total">{query ? `${shown.length} / ${instances.length}` : instances.length}</span></div>
 				<div class="tools">
-					<div class="library-sort"><SortFilter /></div>
 					<label class="search">
 						<Icon name="ui:search" size={16} />
 						<input type="search" bind:value={search} placeholder={t("library.search")} aria-label={t("library.search")} />
 					</label>
+					<div class="library-sort"><SortFilter /></div>
+					<div class="view-picker" role="group" aria-label={t("workspace.libraryView")}>
+						{#each libraryViews as view}
+							<button type="button" aria-pressed={workspaceAppearance.libraryView === view}
+								onclick={() => updateWorkspaceAppearance({ libraryView: view })}>{t(`workspace.options.${view}`)}</button>
+						{/each}
+					</div>
 				</div>
 			</div>
 		{/if}
 
 		{#if shown.length}
-			<div class="cards">
+			<div class="cards" class:list={workspaceAppearance.libraryView === "list"}>
 				{#each shown as instance (instance.uuid)}
 					{@const running = instance.status === InstState.Started}
-					{@const starting = instance.status === InstState.Starting || pending.has(instance.uuid)}
+					{@const starting = instance.status === InstState.Starting || cardLaunchPending.has(instance.uuid)}
 					{@const downloading = isInstanceDownloading(instance)}
 					{@const cover = instance.cover_image}
+					{@const hintId = `library-launch-${instance.uuid}`}
 					<article class="card" class:dragging={drag.active && drag.uuid === instance.uuid} data-instance-uuid={instance.uuid} animate:flip={{ duration: drag.active ? 120 : 0 }} onpointerdown={(event) => drag.start(event, instance)}>
 						<button type="button" class="open-card" aria-label={t("library.openDetails", { name: instance.name })}
-							onclick={() => onselect(instance)} oncontextmenu={(event) => oninstancemenu(event)}></button>
+							aria-describedby={activation.armed === instance.uuid ? hintId : undefined}
+							onclick={(event) => activation.activate(event, instance, () => onselect(instance), true)} oncontextmenu={openMenu}></button>
+						{#if activation.armed === instance.uuid}<InstanceLaunchHint descriptionId={hintId} label />{/if}
 						<div class="art" aria-hidden="true">
 							<InstanceAvatar class="emblem" icon={instance.icon} loader={instance.loader} />
 							{#if cover && !badCovers.has(cover)}
 								<img class="cover" src={getPreviewIconSrc(cover)} alt="" loading="lazy" decoding="async" onerror={() => badCovers.add(cover)} />
 							{/if}
 						</div>
-						<div class="tags">
-							{#if instance.pinned}<span class="tag" title={t("sidebar.unpin")}><Icon name="ui:pin" size={13} /></span>{/if}
-							{#if downloading || starting || running}
-								<span class="tag status" class:running><i></i>{t(downloading ? "downloadProgress.statusGeneric" : starting ? "instanceView.launching" : "instanceView.status.started")}</span>
+						<div class="card-body" class:actions-first={workspaceAppearance.libraryActions === "start"}>
+						{#snippet actions()}
+						<div class="card-actions">
+							{#if !running && !starting && !downloading}
+								<button type="button" class="btn-primary quick" data-no-drag aria-label={t("library.quickPlay", { name: instance.name })}
+									onclick={() => { activation.cancel(); void launchFromCard(instance); }} oncontextmenu={openMenu}>
+									<Icon name="ui:play" size={15} /> <span>{t("instanceView.playBtn")}</span>
+								</button>
 							{/if}
+							<button type="button" class="more" data-no-drag aria-haspopup="menu" title={t("library.actions", { name: instance.name })}
+								aria-label={t("library.actions", { name: instance.name })}
+								onclick={(event) => openMenu(event, event.currentTarget)}
+								oncontextmenu={openMenu}><span aria-hidden="true">⋯</span></button>
 						</div>
-						<button type="button" class="more" data-no-drag aria-haspopup="menu" title={t("library.actions", { name: instance.name })}
-							aria-label={t("library.actions", { name: instance.name })}
-							onclick={(event) => oninstancemenu(event, event.currentTarget)}
-							oncontextmenu={(event) => oninstancemenu(event)}>
-							<span aria-hidden="true">•••</span>
-						</button>
-						{#if !running && !starting && !downloading}
-							<button type="button" class="btn-primary quick" data-no-drag aria-label={t("library.quickPlay", { name: instance.name })}
-								onclick={() => void quickPlay(instance)} oncontextmenu={(event) => oninstancemenu(event)}>
-								<Icon name="ui:play" size={15} /> {t("instanceView.playBtn")}
-							</button>
-						{/if}
+						{/snippet}
+						{#if workspaceAppearance.libraryActions === "start"}{@render actions()}{/if}
 						<div class="card-info">
 							<h2 title={instance.name}>{instance.name}</h2>
 							<div class="meta"><img src={getLoaderLogo(instance.loader)} alt="" width="15" height="15" /> <span>{instance.loader} · {instance.version}</span></div>
 							{#if hasPlaytime(instance.playtime_seconds)}
 								<div class="meta"><Icon name="instance:clock" size={14} /> <span>{t("instanceView.playtime", { time: formatPlaytime(instance.playtime_seconds, t) })}</span></div>
 							{/if}
+							{#if instance.pinned || downloading || starting || running}
+							<div class="tags">
+							{#if instance.pinned}<span class="tag" title={t("sidebar.unpin")}><Icon name="ui:pin" size={13} /></span>{/if}
+							{#if downloading || starting || running}
+								<span class="tag status" class:running><i></i>{t(downloading ? "downloadProgress.statusGeneric" : starting ? "instanceView.launching" : "instanceView.status.started")}</span>
+							{/if}
+						</div>
+						{/if}
+						</div>
+						{#if workspaceAppearance.libraryActions === "end"}{@render actions()}{/if}
 						</div>
 					</article>
 				{/each}
@@ -191,16 +208,14 @@
 			linear-gradient(var(--launcher-veil), transparent 460px);
 	}
 	.library-inner { max-width: 1520px; margin-inline: auto; padding: clamp(14px, 2cqi, 26px) clamp(18px, 4cqi, 52px) clamp(18px, 4cqi, 52px); }
-	.library-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
-	.eyebrow { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: .68rem; font-weight: 750; letter-spacing: .16em; }
-	.eyebrow img { object-fit: contain; }
+	.library-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-block: 10px 20px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
 	h1, h2, p { margin: 0; }
-	h1 { margin-block: 4px; font-size: clamp(1.75rem, 3.5cqi, 2.75rem); font-weight: 800; line-height: 1.07; letter-spacing: -.055em; }
+	h1 { margin-block: 0 5px; font-size: clamp(1.55rem, 2.8cqi, 2.2rem); font-weight: 720; line-height: 1.15; letter-spacing: -.028em; }
 	p { color: var(--text-secondary); line-height: 1.55; font-size: .9rem; }
 	.create, .quick { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--launcher-control-radius); font-weight: 750; }
 	.create { min-height: 40px; padding: 8px 14px; }
 	.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-bottom: 12px; }
-	.tools { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+	.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 	.library-sort { min-width: 0; max-width: 45%; }
 	.library-sort :global(.sort-btn) { margin: 0; min-height: 36px; }
 	.card.dragging { opacity: 0.5; }
@@ -210,34 +225,47 @@
 	.search:focus-within { border-color: var(--accent); }
 	.search input { flex: 1; width: 100%; min-width: 0; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: .8rem; outline: none; }
 	.search input::placeholder { color: var(--text-secondary); }
-	.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr)); gap: clamp(12px, 1.8cqi, 24px); }
-	.card { position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--border); border-radius: var(--launcher-radius); background: var(--launcher-surface); transition: background-color .16s, border-color .16s, box-shadow .16s; }
-	.card:hover, .card:focus-within { background-color: var(--launcher-item-hover); border-color: var(--launcher-hover-border); box-shadow: 0 0 0 1px var(--launcher-hover-border), 0 8px 22px #0003; }
-	.art { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 4 / 3; background: var(--bg-input); box-shadow: inset 0 -1px var(--border); }
+	.view-picker { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--launcher-control-radius); background: var(--bg-input); }
+	.view-picker button { min-height: 30px; padding: 2px 8px; border-radius: 6px; color: var(--text-secondary); font: inherit; font-size: .78rem; cursor: pointer; }
+	.view-picker button:is(:hover, [aria-pressed="true"]) { background: var(--launcher-selected); color: var(--text-primary); }
+	.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 182px), 1fr)); gap: clamp(10px, 1.6cqi, 18px); }
+	.cards.list { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+	.card { display: flex; flex-direction: column; position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--border); border-radius: var(--launcher-control-radius); background: var(--launcher-surface); }
+	.card:hover, .card:focus-within { border-color: var(--launcher-hover-border); }
+	.art { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 1; background: var(--bg-input); }
 	.art :global(.emblem) { width: 35%; max-height: 55%; }
 	.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 	.open-card { position: absolute; inset: 0; border: 0; background: transparent; padding: 0; cursor: pointer; z-index: 1; }
-	.card-info { min-height: 78px; padding: 13px 14px 15px; }
+	.card-body { display: grid; grid-template-areas: "info" "actions"; grid-template-rows: 1fr auto; flex: 1; min-width: 0; }
+	.card-info { grid-area: info; min-width: 0; padding: 10px 11px; }
 	.card-info h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; line-height: 1.3; letter-spacing: -.025em; }
 	.meta { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--text-secondary); font-size: .73rem; }
 	.meta img { object-fit: contain; }
 	.meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.tags { position: absolute; top: 10px; inset-inline: 10px 48px; display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; }
-	.tag, .more { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 4px 7px; border-radius: 8px; background: #181922eb; color: #fafaff; border: 1px solid #ffffff29; font-size: .65rem; font-weight: 700; }
+	.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+	.tag { display: inline-flex; align-items: center; min-height: 20px; padding: 2px 6px; border-radius: 5px; background: var(--bg-input); color: var(--text-secondary); font-size: .68rem; }
 	.status { gap: 5px; }
-	.status i { width: 6px; height: 6px; border-radius: 50%; background: #ffd080; }
+	.status i { flex: 0 0 6px; height: 6px; border-radius: 50%; background: #d98b42; }
 	.status.running i { background: #75e0ab; }
-	.more { position: absolute; top: 10px; inset-inline-end: 10px; width: 32px; height: 32px; padding: 0; font-size: .85rem; letter-spacing: 1px; cursor: pointer; z-index: 2; }
-	.more:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 24%, #181922); border-color: var(--launcher-hover-border); }
-	.quick { position: absolute; top: min(32%, 112px); inset-inline-start: 50%; transform: translate(-50%, 5px); opacity: 0; white-space: nowrap; padding: 9px 14px; min-height: 36px; z-index: 2; transition: opacity .16s, transform .16s; box-shadow: 0 6px 20px #0005; }
-	.card:hover .quick, .card:focus-within .quick { opacity: 1; transform: translate(-50%, 0); }
+	.card-actions { grid-area: actions; display: flex; justify-content: flex-end; align-items: center; gap: 5px; padding: 7px 9px; border-top: 1px solid var(--border); }
+	.actions-first .card-actions { justify-content: flex-start; }
+	.card-actions button { position: relative; z-index: 2; min-height: 32px; }
+	.more { width: 34px; border: 1px solid var(--border); border-radius: var(--launcher-control-radius); color: var(--text-primary); font-size: 1.12rem; cursor: pointer; }
+	.more:is(:hover, :focus-visible) { background: var(--launcher-selected); border-color: var(--launcher-hover-border); }
+	.quick { min-width: 0; padding: 4px 9px; }
+	.quick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.list .card { flex-direction: row; align-items: stretch; }
+	.list .art { width: clamp(46px, 10cqi, 76px); aspect-ratio: auto; }
+	.list .card-body { grid-template: "info actions" / minmax(0, 1fr) auto; align-items: center; }
+	.list .actions-first { grid-template: "actions info" / auto minmax(0, 1fr); }
+	.list .card-actions { border: 0; }
 	.card button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 	.empty-library { min-height: 220px; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; border: 1px dashed var(--border); border-radius: var(--launcher-radius); background: var(--launcher-surface); text-align: center; }
 	.empty-library h2 { font-size: 1.16rem; }
 	.empty-icon { width: 56px; height: 56px; display: grid; place-items: center; border-radius: var(--launcher-radius); background: var(--launcher-glow); color: var(--text-primary); }
 	@container (max-width: 540px) {
 		.tools { flex-basis: 100%; }
-		.search { flex: 1; }
+		.search { flex: 1 1 130px; }
 	}
-	@media (hover: none) { .quick { opacity: 1; transform: translate(-50%, 0); } }
+	@container (max-width: 350px) { .list .quick span { display: none; } }
 </style>

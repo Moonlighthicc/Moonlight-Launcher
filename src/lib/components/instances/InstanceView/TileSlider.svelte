@@ -73,7 +73,6 @@
 
 	const GAP = $derived(Math.max(0, Math.min(32, launcherStore.settings.tile_slider_gap ?? 8)));
 	const GRID_GAP = $derived(Math.max(0, Math.min(24, launcherStore.settings.tile_slider_grid_gap ?? 8)));
-	const ROW_GAP = $derived(Math.max(0, Math.min(24, launcherStore.settings.tile_slider_grid_gap ?? 8)));
 	const hideText = $derived(appearance.sliderMotion !== "off" && (launcherStore.settings.tile_slider_hide_text ?? false));
 	const BASE_SPEED = 22; // px/s, lento a propósito
 
@@ -151,7 +150,7 @@
 	const motionInset = $derived(tileSliderInsets(edgeInset, width, scale, side));
 
 	const plan = $derived.by(() => {
-		if (isGallery || appearance.sliderMotion === "off") return null;
+		if (isGallery || reducedMotion || appearance.sliderMotion === "off") return null;
 		// La disposición se calcula en el espacio sin escalar: así el número de filas no cambia.
 		const width = layoutW;
 		const height = layoutH;
@@ -159,11 +158,11 @@
 		if (!items.length || width < 24 || height < floor) return null;
 		const fits = Math.max(
 			1,
-			Math.floor((height + ROW_GAP) / (floor + ROW_GAP)),
+			Math.floor((height + GAP) / (floor + GAP)),
 		);
 		const sizeFor = (rows: number) =>
 			clamp(
-				Math.floor((height - (rows - 1) * ROW_GAP) / rows),
+				Math.floor((height - (rows - 1) * GAP) / rows),
 				floor,
 				maxIcon,
 			);
@@ -173,9 +172,8 @@
 				? size + 6 + Math.min(item.label.length, 22) * labelFont * 0.56 + 12
 				: size;
 		const split = (rows: number) => {
-			const out: TileItem[][] = [];
-			for (let i = 0; i < rows; i++)
-				out.push(items.filter((_, k) => k % rows === i));
+			const out = Array.from({ length: rows }, (): TileItem[] => []);
+			items.forEach((item, index) => out[index % rows].push(item));
 			return out;
 		};
 		const rowLength = (
@@ -391,7 +389,7 @@
 	}
 
 	$effect(() => {
-		if (!galleryReady || shots.length < 2 || holdMs === 0) return;
+		if (!galleryReady || shots.length < 2 || !autoAdvance) return;
 		const current = index;
 		const timer = setTimeout(
 			() => {
@@ -448,6 +446,7 @@
 	const navOffsetRight = $derived(
 		navPad + (!glassGallery && side === "left" ? fade : 0) + (fadeBoth && side === "right" ? 18 : 0),
 	);
+	const autoAdvance = $derived(holdMs > 0 && !reducedMotion && appearance.sliderMotion !== "off");
 	const slideDuration = $derived(reducedMotion ? 0 : SLIDE_MS);
 </script>
 
@@ -538,7 +537,7 @@
 						><path d="M9 5l7 7-7 7" /></svg
 					>
 				</span>
-				{#if holdMs > 0}
+				{#if autoAdvance && appearance.galleryProgress}
 					<span class="gal-track">
 						{#key index}
 							<span
@@ -555,7 +554,7 @@
 			{/if}
 		</span>
 	</span>
-{:else if staticPlan && (appearance.sliderMotion === "off" || !plan)}
+{:else if !plan && staticPlan}
 	<span
 		class="mq static-icons"
 		class:fade-from-left={!plain && side === "right"}
@@ -605,7 +604,6 @@
 		class:fade-from-right={!plain && side === "left"}
 		class:both={fadeBoth}
 		class:motion-hover={appearance.sliderMotion === "hover"}
-		class:motion-off={appearance.sliderMotion === "off"}
 		class:soft-inset={plan.scrolls && (motionInset.left > 0 || motionInset.right > 0)}
 		style:--inset-left="{motionInset.left}px"
 		style:--inset-right="{motionInset.right}px"
@@ -619,7 +617,7 @@
 	>
 			<span
 				class="mq-rows"
-				style:gap="{ROW_GAP}px"
+				style:gap="{GAP}px"
 				style:width="{layoutW}px"
 				style:height="{layoutH}px"
 				style:justify-content={verticalAlign === "start" ? "flex-start" : verticalAlign === "end" ? "flex-end" : "center"}
@@ -863,9 +861,6 @@
 	}
 
 	/* Movimiento de las cintas según el ajuste: solo al pasar el cursor o desactivado. */
-	.mq.motion-off .mq-track {
-		animation-play-state: paused;
-	}
 
 	:global(.tile:not(:hover):not(:focus-visible)) .mq.motion-hover .mq-track,
 	:global(.nav-item:not(:hover):not(:focus-visible)) .mq.motion-hover .mq-track {

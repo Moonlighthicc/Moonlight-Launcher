@@ -77,10 +77,10 @@ pub(crate) async fn hedged_send(
 
 /// Petición GET respetando el proveedor activo: intenta primero el espejo
 /// BMCLAPI (si aplica) y cae al servidor oficial como respaldo.
-pub(crate) async fn get_with_fallback(
+pub(crate) async fn fetch_metadata(
     client: &Client,
     url: &str,
-) -> Result<reqwest::Response, AquaError> {
+) -> Result<Vec<u8>, AquaError> {
     let candidates = crate::provider::preferred_urls(url);
     let mut last_error: Option<AquaError> = None;
     for candidate in &candidates {
@@ -100,15 +100,22 @@ pub(crate) async fn get_with_fallback(
         // El espejo se intenta una sola vez (el oficial lo respalda); el oficial reintenta.
         let attempts = if is_mirror { 1 } else { FETCH_ATTEMPTS };
         for attempt in 1..=attempts {
-            let sent = tokio::time::timeout(REQUEST_HEADERS_TIMEOUT, hedged_send(client.get(candidate)))
+            let timeout = if is_mirror { REQUEST_HEADERS_TIMEOUT } else { DOWNLOAD_HEADERS_TIMEOUT };
+            let mut retry_after = 0;
+            let sent = tokio::time::timeout(timeout, hedged_send(client.get(candidate)))
                 .await;
             match sent {
-                Ok(Ok(resp)) if resp.status().is_success() => return Ok(resp),
+                Ok(Ok(resp)) if resp.status().is_success() => match resp.bytes().await {
+                    Ok(bytes) => return Ok(bytes.to_vec()),
+                    Err(e) => last_error = Some(AquaError::RequestError(e)),
+                },
                 Ok(Ok(resp)) => {
                     if is_mirror && resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
                         crate::provider::note_mirror_rate_limited(retry_after_secs(&resp));
                     }
-                    let client_error = resp.status().is_client_error();
+                    retry_after = retry_after_secs(&resp);
+                    let client_error = resp.status().is_client_error()
+                        && !matches!(resp.status(), reqwest::StatusCode::REQUEST_TIMEOUT | reqwest::StatusCode::TOO_MANY_REQUESTS);
                     last_error = Some(AquaError::Other(format!(
                         "HTTP {} for {candidate}",
                         resp.status()
@@ -127,7 +134,7 @@ pub(crate) async fn get_with_fallback(
             }
             if attempt < attempts {
                 warn!("Request failed ({attempt}/{attempts}) for {candidate}, retrying");
-                tokio::time::sleep(std::time::Duration::from_millis(300 * attempt as u64)).await;
+                tokio::time::sleep(download_retry_delay(attempt, retry_after)).await;
             }
         }
     }
@@ -290,7 +297,7 @@ pub async fn download_file_with_headers(
         }
         // Fall back to the origin before spending time on retries.
         let attempts = if is_mirror { 1 } else { MAX_DOWNLOAD_ATTEMPTS };
-        match download_single_url(candidate, path, expected_hash, reporter, headers, attempts).await
+        match download_single_url(candidate, path, expected_hash, size_hint, reporter, headers, attempts).await
         {
             Ok(()) => return Ok(()),
             Err(e) => {
@@ -309,6 +316,7 @@ async fn download_single_url(
     url: &str,
     path: &Path,
     expected_hash: &str,
+    size_hint: Option<u64>,
     reporter: Option<&dyn ProgressReporter>,
     headers: &[(String, String)],
     max_attempts: usize,
@@ -327,14 +335,18 @@ async fn download_single_url(
     };
 
     let temp_file = path.with_extension(format!("tmp.{}", uuid::Uuid::new_v4()));
+    // Also clean up when cancellation drops the transfer future mid-stream.
+    struct Cleanup<'a>(&'a Path);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) { let _ = std::fs::remove_file(self.0); }
+    }
+    let _cleanup = Cleanup(&temp_file);
+    let mut partial: Option<(u64, FileHasher)> = None;
 
     for attempt in 1..=max_attempts {
-        // Clean temp from previous attempts
-        let _ = tokio::fs::remove_file(&temp_file).await;
-
         if let Some(r) = reporter {
             r.connecting();
-            r.reset_attempt();
+            if partial.is_none() { r.reset_attempt(); }
         }
 
         let mut request = HTTP_CLIENT.get(url);
@@ -350,6 +362,10 @@ async fn download_single_url(
             }
             request = request.headers(header_map);
         }
+        let offset = partial.as_ref().map_or(0, |(len, _)| *len);
+        if offset > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
+        }
         let timeout = if is_mirror { REQUEST_HEADERS_TIMEOUT } else { DOWNLOAD_HEADERS_TIMEOUT };
         let response = match tokio::time::timeout(timeout, request.send()).await {
             Ok(Ok(r)) if r.status().is_success() => r,
@@ -361,6 +377,10 @@ async fn download_single_url(
                     return Err(AquaError::Other("BMCLAPI rate limit (429)".into()));
                 }
                 let status = r.status();
+                if offset > 0 && status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && attempt < max_attempts {
+                    partial = None;
+                    continue;
+                }
                 if status.is_client_error()
                     && status != reqwest::StatusCode::REQUEST_TIMEOUT
                     && status != reqwest::StatusCode::TOO_MANY_REQUESTS
@@ -397,6 +417,18 @@ async fn download_single_url(
             }
         };
 
+        let resumed = response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        if resumed {
+            let prefix = format!("bytes {offset}-");
+            if offset == 0 || !response.headers().get(reqwest::header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with(&prefix)) {
+                partial = None;
+                if attempt < max_attempts { continue; }
+                return Err(AquaError::Other("Invalid HTTP content range".into()));
+            }
+        } else if partial.take().is_some() && let Some(r) = reporter {
+            r.reset_attempt(); // Server ignored Range: replace, never append.
+        }
         if let Some(r) = reporter {
             r.response_ready();
         }
@@ -404,15 +436,16 @@ async fn download_single_url(
         // El tamaño real llega con las cabeceras: se usa solo para corregir el
         // total esperado. Los bytes se cuentan al recibir el cuerpo, una sola vez.
         if let (Some(reporter), Some(content_length)) = (reporter, response.content_length()) {
-            reporter.learn_total(content_length);
+            reporter.learn_total(content_length.saturating_add(if resumed { offset } else { 0 }));
         }
 
-        let mut file = match tokio::fs::File::create(&temp_file).await {
+        let mut file = match tokio::fs::OpenOptions::new().write(true).create(true)
+            .append(resumed).truncate(!resumed).open(&temp_file).await {
             Ok(f) => f,
             Err(e) => return Err(AquaError::IoError(e)),
         };
 
-        let mut hasher = FileHasher::for_hash(expected_hash);
+        let (mut received, mut hasher) = partial.take().unwrap_or_else(|| (0, FileHasher::for_hash(expected_hash)));
         let mut stream = response.bytes_stream();
 
         use futures::StreamExt;
@@ -421,6 +454,7 @@ async fn download_single_url(
             match chunk_result {
                 Ok(chunk) => {
                     let len = chunk.len() as u64;
+                    received += len;
                     hasher.update(&chunk);
                     if let Err(e) = file.write_all(&chunk).await {
                         drop(file);
@@ -440,8 +474,9 @@ async fn download_single_url(
         }
 
         if let Some(error) = stream_error {
+            file.flush().await?;
             drop(file);
-            let _ = tokio::fs::remove_file(&temp_file).await;
+            if received > 0 && !expected_hash.is_empty() { partial = Some((received, hasher)); }
             if attempt == max_attempts {
                 return Err(AquaError::RequestError(error));
             }
@@ -452,10 +487,18 @@ async fn download_single_url(
         file.flush().await?;
         drop(file);
 
+        if expected_hash.is_empty() && size_hint.is_some_and(|size| size > 0 && received != size) {
+            if attempt < max_attempts {
+                tokio::time::sleep(download_retry_delay(attempt, 0)).await;
+                continue;
+            }
+            return Err(AquaError::Other(format!("Unexpected download length: {received} bytes for {url}")));
+        }
+
         // Verify hash if provided
         if !expected_hash.is_empty() {
             let actual_hash = hasher.finalize_hex();
-            if actual_hash != expected_hash {
+            if !actual_hash.eq_ignore_ascii_case(expected_hash) {
                 warn!(
                     "Hash mismatch attempt {}/{}: expected={}, got={}",
                     attempt, max_attempts, expected_hash, actual_hash
@@ -515,7 +558,7 @@ pub async fn verify_file_hash(path: &Path, expected_hash: &str) -> Result<bool, 
             }
             hasher.update(&buf[..n]);
         }
-        Ok::<_, AquaError>(hasher.finalize_hex() == expected)
+        Ok::<_, AquaError>(hasher.finalize_hex().eq_ignore_ascii_case(&expected))
     })
     .await?
 }

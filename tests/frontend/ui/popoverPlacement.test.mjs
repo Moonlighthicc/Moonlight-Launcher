@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clampPopoverStart, horizontalPopover, sidebarPopover, verticalPopover, windowManagerPopover } from "../../../src/lib/utils/popoverPlacement.ts";
+import { clampPopoverStart, horizontalPopover, sidebarFlyoutAnchor, sidebarPopover, verticalPopover, windowManagerPopover } from "../../../src/lib/utils/popoverPlacement.ts";
 
 describe("launcher popover placement", () => {
 	test("keeps the Play window list inside a right-aligned launcher", () => {
@@ -61,5 +61,23 @@ describe("launcher popover placement", () => {
 			{ side: "right", up: false, alignRight: false },
 		);
 		expect(placement).toMatchObject({ left: 8, bottom: 56, maxHeight: 176, x: 0, y: 4 });
+	});
+
+	test("horizontal sidebar flyouts clear the bar and stay inward even when cramped", () => {
+		const viewport = { width: 400, height: 240 };
+		const panel = { width: 190, height: 160, maxHeight: 160 };
+		for (const [dock, top, bottom, expected] of [
+			["top", 0, 190, { top: 196, bottom: undefined, y: -4 }],
+			["bottom", 50, 240, { top: undefined, bottom: 196, y: 4 }],
+		]) {
+			const anchor = sidebarFlyoutAnchor({
+				getBoundingClientRect: () => ({ left: 24, right: 56, top: 90, bottom: 120 }),
+				closest: (selector) => selector === "[data-sidebar-dock]"
+					? { getAttribute: () => dock }
+					: { getBoundingClientRect: () => ({ top, bottom }) },
+			});
+			expect(sidebarPopover(anchor, viewport, panel, { side: "none", up: false, alignRight: false }))
+				.toMatchObject({ left: 24, maxHeight: 36, ...expected });
+		}
 	});
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-        import { onDestroy, tick } from "svelte";
+        import { onDestroy, tick, type Snippet } from "svelte";
         import { flip } from "svelte/animate";
         import { instanceNav } from "$lib/state/instanceNavState.svelte";
         import { getActiveUser } from "$lib/api/launcherService";
@@ -15,6 +15,7 @@
         import DownloadQueue from "../DownloadQueue/DownloadQueue.svelte";
         import VirtualList from "$lib/components/layout/VirtualList.svelte";
         import InstanceItem from "./InstanceItem.svelte";
+        import { InstanceActivation } from "$lib/utils/instanceActivation.svelte";
         import UserProfile from "./UserProfile.svelte";
         import SortFilter from "./SortFilter.svelte";
         import InstanceDragGhost from "./InstanceDragGhost.svelte";
@@ -49,7 +50,9 @@
                 /** Половина верхнего/нижнего края: end использует зеркальный порядок. */
                 align?: SidebarAlign;
                 /** Se llama al agarrar la barra por un hueco para moverla de borde. */
+                sidebarLock?: Snippet;
                 onpaneldrag?: (event: PointerEvent) => void;
+                onpanelmovekey?: (event: KeyboardEvent) => void;
         }
 
         let {
@@ -66,7 +69,9 @@
                 profileOpen = false,
                 dock = "left",
                 align = "start",
+                sidebarLock,
                 onpaneldrag,
+                onpanelmovekey,
         }: Props = $props();
 
         const horizontal = $derived(isHorizontalDock(dock));
@@ -271,7 +276,9 @@
                         }
                 },
         });
-        onDestroy(() => drag.destroy());
+        const activation = new InstanceActivation();
+        onDestroy(() => { drag.destroy(); activation.cancel(); });
+        $effect(() => { if (drag.active) activation.cancel(); });
 
         /** Порядок для отрисовки. Данные и сохранение порядка не меняются — только показ. */
         const shown = $derived(drag.display);
@@ -339,6 +346,9 @@
                 class:hot={drag.pinZone}
                 data-tutorial="sidebar-header"
                 data-part="sidebar-header"
+                role="presentation"
+                onpointerdown={grabPanel}
+                title={onpaneldrag && !drag.active ? t("workspace.movePanel") : undefined}
         >
                 {#if drag.active && drag.dragged}
                         <span class="pin-zone-label">
@@ -348,11 +358,16 @@
                                         : t("sidebar.pinDrop")}
                         </span>
                 {:else}
-                        <button type="button" class="library-nav" aria-current={!selectedInstance && !profileOpen ? "page" : undefined}
-                                title={t("library.title")} aria-label={t("library.title")} onclick={onopenlibrary}>
-                                <Icon name="instance:grid" size={18} />
-                                <span>{t("library.title")}</span>
-                        </button>
+                        <div class="library-nav-anchor">
+                                <button type="button" class="library-nav" aria-current={!selectedInstance && !profileOpen ? "page" : undefined}
+                                        title={t("library.title")} aria-label={t("library.title")} onclick={onopenlibrary}
+                                        onkeydown={onpanelmovekey}
+                                        aria-keyshortcuts={onpanelmovekey ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined}>
+                                        <Icon name="instance:grid" size={18} />
+                                        <span>{t("library.title")}</span>
+                                </button>
+                                {@render sidebarLock?.()}
+                        </div>
                 {/if}
         </div>
 
@@ -422,7 +437,8 @@
                                                                         dragging={drag.active &&
                                                                                 drag.uuid === instance.uuid}
                                                                         onpointerdown={(e) => drag.start(e, instance)}
-                                                                        onselect={() => selectInstance(instance)}
+                                                                        launchArmed={activation.armed === instance.uuid}
+                                                                        onselect={(event) => activation.activate(event, instance, () => selectInstance(instance))}
                                                                         onedit={() => onopeneditinstance?.(instance)}
                                                                         ondelete={() => ondeleteinstance(instance)}
                                                                 />
@@ -448,7 +464,8 @@
                                                                 dragging={drag.active &&
                                                                         drag.uuid === instance.uuid}
                                                                 onpointerdown={(e) => drag.start(e, instance)}
-                                                                onselect={() => selectInstance(instance)}
+                                                                launchArmed={activation.armed === instance.uuid}
+                                                                onselect={(event) => activation.activate(event, instance, () => selectInstance(instance))}
                                                                 onedit={() => onopeneditinstance?.(instance)}
                                                                 ondelete={() => ondeleteinstance(instance)}
                                                         />
@@ -638,6 +655,7 @@
                 gap: 8px;
         }
 
+        .library-nav-anchor { position: relative; width: 100%; min-width: 0; }
         .library-nav { width: 100%; justify-content: flex-start; }
 
         .section-head {
@@ -944,6 +962,13 @@
 
         /* В горизонтальной панели кнопка занимает всю ширину и высоту шапки
            и выглядит как плитка сборки, а не как обрезанная кнопка с рамкой. */
+        .horizontal .library-nav-anchor {
+                display: flex;
+                flex: 1 1 auto;
+                min-height: 0;
+                --sidebar-lock-top: 0px;
+        }
+
         .horizontal .library-nav {
                 flex: 1 1 auto;
                 width: 100%;
@@ -960,10 +985,15 @@
                 border-color: transparent;
         }
 
-        .horizontal .library-nav:is(:hover, :focus-visible),
-        .horizontal .library-nav[aria-current="page"] {
+        .horizontal .library-nav:is(:hover, :focus-visible) {
                 background: var(--launcher-item-hover);
                 border-color: var(--launcher-hover-border);
+        }
+
+        .horizontal .library-nav[aria-current="page"] {
+                background: var(--launcher-selected);
+                border-color: var(--border);
+                box-shadow: inset 0 -3px var(--accent);
         }
 
         .horizontal .pin-zone-label {

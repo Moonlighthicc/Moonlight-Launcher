@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from "$lib/i18n";
+	import "./controls.css";
 </script>
 
 <div class="qm-root settings-skeleton sk-delayed" aria-hidden="true">
@@ -9,37 +10,41 @@
 	</div>
 
 	<div class="qm-tabs">
-		{#each { length: 3 } as _, index (index)}
+		{#each { length: 4 } as _, index (index)}
 			<span class="sk-block tab"></span>
 		{/each}
 	</div>
 
 	<div class="qm-scroll">
-		{#each { length: 3 } as _, group (group)}
-			<div class="section-group">
-				<div class="section-header">
-					<span class="sk-block section-icon"></span>
-					<span class="sk-block sk-line sk-line-sm" style="width: 38%"
-					></span>
-					<span class="sk-block section-chevron"></span>
+		<div class="settings-card-list">
+			{#each { length: 3 } as _, group (group)}
+				<div class="section-group settings-card">
+					<div class="section-header">
+						<span class="sk-block section-icon"></span>
+						<span
+							class="sk-block sk-line sk-line-sm"
+							style="width: 38%"
+						></span>
+						<span class="sk-block section-chevron"></span>
+					</div>
+					<div class="section-content">
+						{#each { length: group === 0 ? 3 : 2 } as _, field (field)}
+							<div class="field">
+								<span
+									class="sk-block sk-line sk-line-sm"
+									style="width: 28%"
+								></span>
+								{#if field === 0}
+									<span class="sk-block input"></span>
+								{:else}
+									<span class="sk-block toggle-row"></span>
+								{/if}
+							</div>
+						{/each}
+					</div>
 				</div>
-				<div class="section-content">
-					{#each { length: group === 0 ? 3 : 2 } as _, field (field)}
-						<div class="field">
-							<span
-								class="sk-block sk-line sk-line-sm"
-								style="width: 28%"
-							></span>
-							{#if field === 0}
-								<span class="sk-block input"></span>
-							{:else}
-								<span class="sk-block toggle-row"></span>
-							{/if}
-						</div>
-					{/each}
-				</div>
-			</div>
-		{/each}
+			{/each}
+		</div>
 	</div>
 
 	<div class="save-footer">
@@ -84,18 +89,16 @@
 	}
 
 	.section-group {
-		border: 1px solid var(--border-color);
-		border-radius: var(--border-radius-sm);
-		margin-bottom: 16px;
 		overflow: hidden;
-		background: var(--bg-card);
+		gap: 0;
+		padding: 0;
 	}
 
 	.section-header {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 10px;
+		padding: var(--settings-card-padding);
 		border-bottom: 1px solid var(--border);
 	}
 
@@ -116,7 +119,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
-		padding: 12px 10px;
+		padding: var(--settings-card-padding);
 	}
 
 	.field {

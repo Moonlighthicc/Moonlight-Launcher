@@ -23,8 +23,8 @@
                 launchPending = false,
                 downloadKind = null,
                 needsDownload = false,
-                downloadStarted = false,
-                downloadProgress = 0,
+                downloadLabel,
+                downloadProgress,
                 activeSection = $bindable("detalles"),
                 onPlay = () => {},
                 onStop = () => {},
@@ -39,7 +39,7 @@
                 launchPending?: boolean;
                 downloadKind?: "mods" | "version" | null;
                 needsDownload?: boolean;
-                downloadStarted?: boolean;
+                downloadLabel: string;
                 downloadProgress?: number;
                 activeSection: string;
                 onPlay: () => void;
@@ -52,9 +52,6 @@
         } = $props();
 
         const loaderIcon = $derived(getLoaderLogo(instance.loader));
-        const downloadLabel = $derived(
-                t(downloadStarted ? "downloadProgress.statusGeneric" : "downloadProgress.statusConnecting"),
-        );
         const buttonDownloading = $derived(
                 !!downloadKind &&
                         bannerState !== "Started" &&
@@ -245,12 +242,13 @@
                         type="button"
                         class="btn-primary launch-btn"
                         class:downloading={buttonDownloading}
+                        class:has-download-percent={buttonDownloading && downloadProgress !== undefined}
                         bind:clientHeight={launchButtonHeight}
                         class:retry-download={showDownloadAction}
                         use:animateWidth={resizeDuration}
                         disabled={bannerState === "Starting" || buttonDownloading}
                         onclick={isRunning ? onStop : onPlay}
-                        aria-label={`${buttonLabel}${buttonDownloading ? ` ${downloadProgress}%` : ""}${processIds.length ? `, ${t("instanceView.runningWindows", { count: processIds.length })}` : ""}`}
+                        aria-label={`${buttonLabel}${buttonDownloading && downloadProgress !== undefined ? ` ${downloadProgress}%` : ""}${processIds.length ? `, ${t("instanceView.runningWindows", { count: processIds.length })}` : ""}`}
                 >
                         <span class="launch-label">
                                 {#if !buttonDownloading}
@@ -259,10 +257,10 @@
                                         </span>
                                 {/if}
                                 <span>{buttonLabel}</span>
-                                {#if buttonDownloading}<span class="download-percent">{downloadProgress}%</span>{/if}
+                                {#if buttonDownloading && downloadProgress !== undefined}<span class="download-percent">{downloadProgress}%</span>{/if}
                         </span>
                         {#if buttonDownloading}
-                                <svg class="download-border" aria-hidden="true"><rect width="100%" height="100%" rx={Math.min(9, launchButtonHeight / 2)} pathLength="100" stroke-dasharray={`${downloadProgress} 100`} /></svg>
+                                <svg class="download-border" aria-hidden="true"><rect width="100%" height="100%" rx={Math.min(9, launchButtonHeight / 2)} pathLength="100" stroke-dasharray={`${downloadProgress ?? 0} 100`} /></svg>
                         {/if}
                         {#if launchPending}
                                 <span class="launch-progress" role="status" aria-label={t("instanceView.launching")} title={t("instanceView.launching")}></span>
@@ -841,8 +839,8 @@
                 display: flex;
         }
 
-        .downloading .launch-label {
-                padding-inline-end: 4ch;
+        .launch-btn.has-download-percent {
+                padding-inline: max(clamp(9px, 2.5cqi, 22px), 5.5ch);
         }
 
         .download-border {
@@ -862,9 +860,7 @@
 
         .download-percent {
                 position: absolute;
-                inset-inline-end: 0;
-                inline-size: 4ch;
-                text-align: start;
+                inset-inline-start: calc(100% + 0.4em);
                 font-variant-numeric: tabular-nums;
                 color: var(--accent);
         }

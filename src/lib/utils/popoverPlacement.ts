@@ -1,5 +1,7 @@
 export const POPOVER_MARGIN = 8;
 
+type SidebarFlyoutAnchor = { left: number; right: number; top: number; bottom: number; dock?: "top" | "bottom" };
+
 export function clampPopoverStart(start: number, size: number, viewport: number) {
 	return Math.max(POPOVER_MARGIN, Math.min(start, viewport - size - POPOVER_MARGIN));
 }
@@ -52,20 +54,31 @@ export function windowManagerPopover(
 	};
 }
 
+/** Use the button's horizontal alignment, but clear the whole bar vertically. */
+export function sidebarFlyoutAnchor(element: Element): SidebarFlyoutAnchor {
+	const rect = element.getBoundingClientRect();
+	const edge = element.closest("[data-sidebar-dock]")?.getAttribute("data-sidebar-dock");
+	const dock = edge === "top" || edge === "bottom" ? edge : undefined;
+	const bar = dock ? element.closest("[data-part='sidebar']")?.getBoundingClientRect() : undefined;
+	return { left: rect.left, right: rect.right, top: bar?.top ?? rect.top, bottom: bar?.bottom ?? rect.bottom, dock };
+}
+
 /** Layout and entry direction shared by sidebar flyouts. */
 export function sidebarPopover(
-	anchor: { left: number; right: number; top: number; bottom: number },
+	anchor: SidebarFlyoutAnchor,
 	viewport: { width: number; height: number },
 	panel: { width: number; height: number; maxHeight: number },
 	options: { side: "left" | "right" | "none"; up: boolean; alignRight: boolean },
 ) {
 	const gap = 6;
 	const side = horizontalPopover(anchor, viewport.width, panel.width, options.side === "left", gap);
-	if (options.side !== "none" && side.fits) {
+	if (!anchor.dock && options.side !== "none" && side.fits) {
 		const top = clampPopoverStart((anchor.top + anchor.bottom - panel.height) / 2, panel.height, viewport.height);
 		return { left: side.left, top, bottom: undefined, maxHeight: panel.maxHeight, x: side.leftward ? 4 : -4, y: 0 };
 	}
-	const vertical = verticalPopover(anchor, viewport.height, panel.height, options.up, gap);
+	// An edge-docked bar always opens into the workspace. Scroll rather than flip.
+	const vertical = verticalPopover(anchor, viewport.height, anchor.dock ? 0 : panel.height,
+		anchor.dock ? anchor.dock === "bottom" : options.up, gap);
 	const left = clampPopoverStart(options.alignRight ? anchor.right - panel.width : anchor.left, panel.width, viewport.width);
 	return {
 		left, top: vertical.up ? undefined : vertical.top, bottom: vertical.up ? vertical.bottom : undefined,

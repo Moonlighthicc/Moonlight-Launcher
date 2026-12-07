@@ -12,15 +12,18 @@
         import { t } from "$lib/i18n";
         import { horizontalWheel } from "$lib/utils/horizontalWheel";
         import { fitText } from "$lib/utils/fitText";
+        import ProfileName from "./ProfileName.svelte";
         import { getAccountProvider } from "$lib/utils/accountProviders";
         import AccountSwitcher, {
                 type SwitcherPlacement,
         } from "./AccountSwitcher.svelte";
         import { onDestroy } from "svelte";
+        import { InstanceActivation } from "$lib/utils/instanceActivation.svelte";
+        import InstanceLaunchHint from "$lib/components/instances/InstanceLaunchHint.svelte";
         import { flip } from "svelte/animate";
         import { fly } from "svelte/transition";
         import { animDuration } from "$lib/utils/animations";
-        import { sidebarPopover } from "$lib/utils/popoverPlacement";
+        import { sidebarFlyoutAnchor, sidebarPopover } from "$lib/utils/popoverPlacement";
         import type { Component, Snippet } from "svelte";
         import InstanceAvatar from "$lib/components/instances/InstanceAvatar.svelte";
         import Icon from "$lib/icons/Icon.svelte";
@@ -58,7 +61,10 @@
                 /** Половина верхнего/нижнего края: end использует зеркальный порядок. */
                 align?: SidebarAlign;
                 /** Se llama al agarrar la barra por un hueco para moverla de borde. */
+                sidebarLock?: Snippet;
                 onpaneldrag?: (event: PointerEvent) => void;
+                onpanelmovekey?: (event: KeyboardEvent) => void;
+                floatingScale?: number;
         }
 
         let {
@@ -73,7 +79,10 @@
                 profileOpen = false,
                 dock = "left",
                 align = "start",
+                sidebarLock,
                 onpaneldrag,
+                onpanelmovekey,
+                floatingScale,
         }: Props = $props();
 
         const horizontal = $derived(isHorizontalDock(dock));
@@ -100,7 +109,11 @@
          */
         function fitBar() {
                 const el = asideEl;
-                if (!horizontal || !el) return;
+                if (!el) return;
+                if (!horizontal || floatingScale !== undefined) {
+                        el.style.removeProperty("--ctl");
+                        return;
+                }
                 el.style.setProperty("--ctl", "1");
                 const header = el.querySelector<HTMLElement>(".sc-header");
                 const tools = el.querySelector<HTMLElement>(".sc-tools");
@@ -116,7 +129,7 @@
                 el.style.setProperty("--ctl", scale.toFixed(3));
         }
         $effect(() => {
-                if (asideEl && horizontal) fitBar();
+                if (asideEl) fitBar();
         });
 
         $effect(() => {
@@ -139,24 +152,25 @@
                 const box = scroller();
                 if (!box || count === 0) return 0;
                 const rect = box.getBoundingClientRect();
+                const scale = floatingScale ?? 1;
                 if (!horizontal) {
                         const wrapper = box.querySelector<HTMLElement>(
                                 ".virtual-list-item-wrapper",
                         );
-                        const rowH = wrapper?.getBoundingClientRect().height || 50;
-                        const raw = Math.floor((y - rect.top + box.scrollTop) / rowH);
+                        const rowH = wrapper?.getBoundingClientRect().height || 50 * scale;
+                        const raw = Math.floor((y - rect.top + box.scrollTop * scale) / rowH);
                         return Math.min(count - 1, Math.max(0, raw));
                 }
                 const first = box.querySelector<HTMLElement>("[data-instance-uuid]");
                 if (!first) return 0;
                 const cell = first.getBoundingClientRect();
-                const step = cell.width + 8;
+                const step = cell.width + 8 * scale;
                 // В зеркальном режиме первая карточка стоит у правого края (RTL): считаем от него.
                 // Работаем с координатами экрана, поэтому прокрутка не влияет на результат.
                 const raw =
                         align === "end"
-                                ? Math.floor((cell.right - x + 4) / step)
-                                : Math.floor((x - cell.left + 4) / step);
+                                ? Math.floor((cell.right - x + 4 * scale) / step)
+                                : Math.floor((x - cell.left + 4 * scale) / step);
                 return Math.min(count - 1, Math.max(0, raw));
         }
 
@@ -223,11 +237,13 @@
                 },
         });
         const shown = $derived(drag.display);
-        onDestroy(() => drag.destroy());
+        const activation = new InstanceActivation();
+        onDestroy(() => { drag.destroy(); activation.cancel(); });
+        $effect(() => { if (drag.active) activation.cancel(); });
 
         function grabPanel(event: PointerEvent) {
                 const target = event.target as HTMLElement;
-                if (target.closest("[data-instance-uuid], button, a, input")) return;
+                if (drag.active || target.closest("[data-instance-uuid], button, a, input")) return;
                 onpaneldrag?.(event);
         }
 
@@ -247,8 +263,8 @@
         function positionPlusMenu(node: HTMLElement) {
                 const viewport = { width: window.innerWidth, height: window.innerHeight };
                 const maxHeight = Math.max(0, viewport.height - 16);
-                const anchor = plusButtonEl?.getBoundingClientRect();
-                if (!anchor) return { x: 0, y: 0 };
+                if (!plusButtonEl) return { x: 0, y: 0 };
+                const anchor = sidebarFlyoutAnchor(plusButtonEl);
                 const position = sidebarPopover(anchor, viewport,
                         { width: node.offsetWidth, height: Math.min(node.scrollHeight + 2, maxHeight), maxHeight },
                         { side: queuePopoverSide, up: queuePopoverUp, alignRight: queuePopoverRight });
@@ -416,10 +432,12 @@
                         onmouseleave={hideTooltip}
                         onfocus={(e) => showTooltip(e, instance)}
                         onblur={hideTooltip}
-                        onclick={() => selectInstance(instance)}
+                        aria-describedby={activation.armed === instance.uuid ? `compact-launch-${instance.uuid}` : undefined}
+                        onclick={(event) => activation.activate(event, instance, () => selectInstance(instance))}
                 >
                         <InstanceAvatar icon={instance.icon} loader={instance.loader} alt={instance.name}
                                 selected={selectedInstance?.uuid === instance.uuid} />
+                        {#if activation.armed === instance.uuid}<InstanceLaunchHint descriptionId={`compact-launch-${instance.uuid}`} />{/if}
                         {#if instance.status === "started"}
                                 <span
                                         class="sc-instance-running"
@@ -444,6 +462,7 @@
         class="sidebar-compact dock-{dock}"
         class:horizontal
         class:mirrored={align === "end"}
+        class:panel-draggable={!!onpaneldrag}
         bind:this={asideEl}
         data-part="sidebar-panel"
         data-dock={dock}
@@ -459,15 +478,20 @@
                         ? drag.dragged.pinned
                                 ? t("sidebar.unpinDrop")
                                 : t("sidebar.pinDrop")
-                        : undefined}
+                        : onpanelmovekey ? t("workspace.movePanel") : undefined}
         >
                 {#if drag.active}
                         <span class="sc-pin-zone"><Icon name="ui:pin" size={16} /></span>
                 {:else}
-                        <button type="button" class="library-nav" aria-current={!selectedInstance && !profileOpen ? "page" : undefined}
-                                title={t("library.title")} aria-label={t("library.title")} onclick={onopenlibrary}>
-                                <Icon name="instance:grid" size={18} />
-                        </button>
+                        <div class="library-nav-anchor">
+                                <button type="button" class="library-nav" aria-current={!selectedInstance && !profileOpen ? "page" : undefined}
+                                        title={t("library.title")} aria-label={t("library.title")} onclick={onopenlibrary}
+                                        onkeydown={onpanelmovekey}
+                                        aria-keyshortcuts={onpanelmovekey ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined}>
+                                        <Icon name="instance:grid" size={18} />
+                                </button>
+                                {@render sidebarLock?.()}
+                        </div>
                 {/if}
         </div>
 
@@ -605,7 +629,7 @@
                         class="sc-user-main"
                         role="button"
                         tabindex="0"
-                        title={username}
+                        title={`${username} (${providerLabel})`}
                         aria-label={username}
                         onclick={() => onopenprofileview?.()}
                         onkeydown={(e) =>
@@ -617,7 +641,7 @@
                 </div>
                 {#if dock === "left" || dock === "top"}{@render arrow()}{/if}
                 <div class="sc-name" aria-hidden="true">
-                        <span class="sc-name-main" use:fitText={{ text: username, minSize: 1 }}>{username}</span>
+                        <span class="sc-name-main"><ProfileName {username} /></span>
                         <span class="sc-name-type" use:fitText={{ text: providerLabel, minSize: 1 }}>{providerLabel}</span>
                 </div>
         </div>
@@ -780,10 +804,15 @@
                 width: 100%;
         }
 
-        .sc-header :global(.icon-svg) {
+        .panel-draggable .sc-header, .panel-draggable .sc-empty {
+                touch-action: none;
+        }
+
+        .sc-header .library-nav :global(.icon-svg), .sc-pin-zone :global(.icon-svg) {
                 color: var(--text-secondary);
         }
 
+        .library-nav-anchor { position: relative; --sidebar-lock-top: -10px; }
         .sc-header .library-nav { min-width: 34px; padding: 4px; }
 
         .sc-content {
@@ -881,7 +910,7 @@
                 border-color: var(--launcher-hover-border);
         }
 
-        .sc-instance-item img {
+        .sc-instance-item :global(img) {
                 -webkit-user-drag: none;
                 user-select: none;
                 object-fit: contain;
@@ -1155,12 +1184,12 @@
                 opacity: 0;
         }
 
-        .sc-user:has(.sc-user-main:hover):not(:has(.sc-switch:hover)) .sc-name-main {
+        .sc-user:has(.sc-user-main:hover):not(:has(.sc-switch:hover, .sc-name-main :global([data-overflowing]))) .sc-name-main {
                 transform: translateY(-100%);
                 opacity: 0;
         }
 
-        .sc-user:has(.sc-user-main:hover):not(:has(.sc-switch:hover)) .sc-name-type {
+        .sc-user:has(.sc-user-main:hover):not(:has(.sc-switch:hover, .sc-name-main :global([data-overflowing]))) .sc-name-type {
                 transform: translateY(0);
                 opacity: 1;
         }

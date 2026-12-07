@@ -116,7 +116,7 @@
 		</span>
 		{#if error}
 			<span class="sd-pct error">{t("sidebar.failed")}</span>
-		{:else}
+		{:else if done || bytesTotal > 0 || (itemProgress?.total ?? 0) > 0}
 			<span class="sd-pct" class:done>{overall}%</span>
 		{/if}
 		{#if !done && (!error || onRetry) && !cancelling && cancellable && onCancel}

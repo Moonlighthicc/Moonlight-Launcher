@@ -421,7 +421,7 @@
           "off": "Off"
         },
         "dockTitle": "Sidebar position",
-        "dockHint": "You can also drag the panel by an empty area: every edge has two halves, and the far half drops the panel mirrored.",
+        "dockHint": "You can also drag the panel by an empty area. The right-hand zones at the top and bottom mirror the panel contents.",
         "docks": {
           "left": "Left",
           "right": "Right",
@@ -723,6 +723,7 @@
     }
   },
   "library": {
+    "clickAgainToPlay": "Click again to play",
     "title": "Library",
     "description": "All your Minecraft instances in one place.",
     "search": "Search library",
@@ -734,6 +735,30 @@
     "windows": "Game windows",
     "openDetails": "Open {name}",
     "quickPlay": "Play: {name}"
+  },
+  "workspace": {
+    "title": "Workspace layout",
+    "floating": "Floating panel",
+    "doubleClickLaunch": "Launch instances on double-click",
+    "lockSidebarPosition": "Lock sidebar position",
+    "lockFloatingPosition": "Lock floating panel position and size",
+    "unlockSidebarPosition": "Unlock sidebar position",
+    "showSidebarLock": "Show the sidebar lock button",
+    "detachSidebar": "Detach sidebar",
+    "dockSidebar": "Dock sidebar",
+    "floatingHint": "Press and drag from an empty spot in the floating panel. Drop it in the center to restore its docked position.",
+    "size": "Icon and control size",
+    "panelWidth": "Panel width",
+    "panelHeight": "Panel height",
+    "movePanel": "Press and drag to move the panel",
+    "libraryView": "Library view",
+    "libraryActions": "Library action buttons",
+    "options": {
+      "small": "Small", "medium": "Medium", "large": "Large",
+      "covers": "Tiles", "list": "List", "start": "Left", "end": "Right"
+    },
+    "tileKeys": "Drag a tile or focus it and use the arrow keys to move it. Hold Shift to resize.",
+    "galleryProgress": "Show screenshot slideshow timer"
   },
   "main": {
     "noInstanceTitle": "No instance selected",
@@ -1446,6 +1471,9 @@
     "statusExtracting": "Extracting modpack files",
     "statusJre": "Downloading Java",
     "statusConnecting": "Connecting...",
+    "playConnecting": "Connecting",
+    "playExtracting": "Extracting",
+    "playFinishing": "Finalizing",
     "statusPackIcon": "Downloading modpack icon",
     "retry": "Retry download",
     "statusResuming": "Resuming installation",

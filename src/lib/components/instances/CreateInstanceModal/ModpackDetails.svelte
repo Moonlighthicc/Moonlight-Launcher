@@ -4,7 +4,7 @@
 	import { t } from "$lib/i18n";
 	import { openUrl } from "$lib/api/cubicApi";
 	import { launcherStore } from "$lib/state/state.svelte";
-	import { downloads, getOverallPct } from "$lib/state/downloadQueueState.svelte";
+	import { downloads, downloadSummary } from "$lib/state/downloadQueueState.svelte";
 	import Loading from "$lib/icons/Loading.svelte";
 	import GalleryViewer from "$lib/components/ui/GalleryViewer.svelte";
 	import ScrollToTopButton from "$lib/components/ui/ScrollToTopButton.svelte";
@@ -411,7 +411,7 @@
 					>
 						{#if installing}
 							<Loading size={16} />
-							{t("createInstance.installingModpack")} {installProgress ? getOverallPct(installProgress) : 0}%
+							{downloadSummary(installProgress ?? undefined)}
 						{:else}
 							{t("createInstance.installBtn")}
 						{/if}

@@ -50,13 +50,11 @@ impl FabricBatch {
             "https://meta.fabricmc.net/v2/versions/loader/{}",
             game_version
         );
-        let response = crate::utilities::get_with_fallback(&HTTP_CLIENT, &loader_url)
+        let bytes = crate::utilities::fetch_metadata(&HTTP_CLIENT, &loader_url)
             .await
             .map_err(|e| AquaError::Other(format!("Error fetching Fabric loaders: {}", e)))?;
 
-        let loaders: Vec<FabricLoaderResponse> = response
-            .json()
-            .await
+        let loaders: Vec<FabricLoaderResponse> = serde_json::from_slice(&bytes)
             .map_err(|e| AquaError::Other(format!("Error parsing Fabric loaders: {}", e)))?;
 
         // Prefer stable loaders; fallback to the first available one otherwise.
@@ -83,11 +81,7 @@ impl FabricBatch {
             game_version, loader_version
         );
 
-        let profile_text = crate::utilities::get_with_fallback(&HTTP_CLIENT, &profile_url)
-            .await
-            .map_err(|e| AquaError::Other(format!("Error fetching Fabric profile: {}", e)))?
-            .text()
-            .await
+        let profile_text = String::from_utf8(crate::utilities::fetch_metadata(&HTTP_CLIENT, &profile_url).await?)
             .map_err(|e| AquaError::Other(format!("Error reading Fabric profile: {}", e)))?;
 
         let profile: FabricProfile = serde_json::from_str(&profile_text)

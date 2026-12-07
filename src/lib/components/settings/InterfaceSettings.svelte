@@ -250,7 +250,6 @@
 	.interface-settings {
 		display: flex;
 		flex-direction: column;
-		padding-top: 10px;
 		gap: calc(14px * var(--cubic-interface-gap-factor, 1));
 	}
 	.interface-field {

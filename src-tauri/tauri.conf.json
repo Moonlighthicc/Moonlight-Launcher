@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Moonlight Launcher",
   "mainBinaryName": "Moonlight Launcher",
-  "version": "0.19.1-d",
+  "version": "0.19.2",
   "identifier": "com.moonlightlauncher.app",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -78,7 +78,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFGQUFFQjYyNkFCQjE5ODMKUldTREdidHFZdXVxcjRKM1p4UFVvSEVpRVV3ZEJaUCtTSVpjd1pKZDZzK1d0b2lYZjRpdjhINkgK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFMjAzNkQ4ODU4QzU2MjMKUldRalZveUYyRFlnYmh1R3htV2FqdWZKdjlFdUVPd2JTMDBxTm5FZXc3RUkxa2lCNGFXYllxNVYK",
       "endpoints": [
         "https://github.com/Moonlighthicc/Moonlight-Launcher/releases/latest/download/latest.json",
         "https://github.com/Moonlighthicc/Moonlight-Launcher/releases/download/Stable/latest.json"

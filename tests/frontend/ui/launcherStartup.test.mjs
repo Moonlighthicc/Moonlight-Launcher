@@ -20,6 +20,8 @@ export const getInstalledVersions=()=>{calls.scans++;return hooks.scan()};
 export const getDownloadQueue=async()=>[];
 export const getDownloadSnapshot=async()=>hooks.downloadSnapshot??[];
 export const cancelDownload=async()=>{};
+export const addToQueue=async version=>calls.retry=['version',version];
+export const retryModpackDownload=async version=>{calls.retry=['pack',version];return true};
 export const t=key=>key;
 export const getSettings=async()=>{calls.settings++;return {theme:'test',language:'en'}};
 export const applyTheme=(...args)=>calls.themes.push(args);
@@ -86,7 +88,7 @@ export const invoke=(...args)=>hooks.invoke(...args);
 									: `
 export {initEventListeners,destroyEventListeners,getVersions,deleteInst,registerModsRefreshCallback} from ${JSON.stringify(service)};
 export {loadInstalledVersions,versionsState} from '$lib/state/versionsState.svelte';
-export {downloads,getStatusLabel,initDownloadQueueState as startQueue,destroyDownloadQueueState as stopQueue} from '$lib/state/downloadQueueState.svelte';
+export {downloads,getStatusLabel,retryDownloadTask,initDownloadQueueState as startQueue,destroyDownloadQueueState as stopQueue} from '$lib/state/downloadQueueState.svelte';
 export * from 'startup-stub';`,
 						}),
 					);
@@ -180,11 +182,10 @@ test("download speed samples every 2.5 seconds independently of progress events"
 	expect(intervals.size).toBe(0);
 });
 
-test("download status switches once per task and resets only on a new attempt", async () => {
+test("download status describes the stage and retry targets the failed operation", async () => {
 	const f = await fixture();
 	const version = "1.21-forge-test";
 	const connecting = "downloadProgress.statusConnecting";
-	const downloading = "downloadProgress.statusGeneric";
 	const label = () => f.getStatusLabel(f.downloads.get(version));
 	const event = (type, data = {}) => f.emit({ type, data: { version, ...data } });
 	const stage = (stage) => event("DStage", { stage });
@@ -195,28 +196,24 @@ test("download status switches once per task and resets only on a new attempt", 
 	f.initEventListeners();
 	try {
 		event("DEnqueue");
-		for (const phase of ["resolving", "mc", "jre", "verifying", "connecting"]) {
-			stage(phase);
-			expect(label()).toBe(connecting);
-		}
+		expect(label()).toBe(connecting);
 		progress("client", "client.jar", 10);
-		expect(label()).toBe(downloading);
-		for (const phase of ["pending", "resolving", "mc", "jre", "processing", "extracting"]) {
+		expect(label()).toBe("downloadProgress.statusClient");
+		for (const [phase, suffix] of [["resolving", "Resolving"], ["jre", "Jre"], ["processing", "Processing"], ["extracting", "Extracting"]]) {
 			stage(phase);
-			expect(label()).toBe(downloading);
+			expect(label()).toBe(`downloadProgress.status${suffix}`);
 		}
-		for (const phase of ["verifying", "connecting", "library"]) {
-			progress(phase, "library.jar");
-			expect(label()).toBe(downloading);
-			expect(f.downloads.get(version).currentItem).toBe("library.jar");
-		}
-		event("DError", { message: "Network failure" });
+		progress("library", "library.jar");
+		expect(label()).toBe("downloadProgress.statusLibs");
+		event("DError", { message: "Network failure", retry: "version" });
 		expect(f.downloads.get(version).error).toBe("Network failure");
+		await f.retryDownloadTask(version);
+		expect(f.calls.retry).toEqual(["version", version]);
 		event("DEnqueue");
 		expect(f.downloads.get(version).error).toBeNull();
 		expect(label()).toBe(connecting);
 		progress("jre", "Java");
-		expect(label()).toBe(downloading);
+		expect(label()).toBe("downloadProgress.statusJre");
 		event("DFinish");
 		expect(f.downloads.get(version).done).toBe(true);
 	} finally {

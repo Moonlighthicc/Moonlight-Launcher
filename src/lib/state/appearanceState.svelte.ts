@@ -12,11 +12,12 @@ function validAccent(color: unknown): color is string {
 }
 
 function load() {
-	const saved = { sliderMotion: "always" as SliderMotion, quickActionsDisabled: true, accentColor: null as string | null };
+	const saved = { sliderMotion: "always" as SliderMotion, galleryProgress: true, quickActionsDisabled: true, accentColor: null as string | null };
 	try {
 		const raw = localStorage.getItem(KEY);
 		if (!raw) return saved;
-		const data = JSON.parse(raw) as { sliderMotion?: unknown; quickActionsDisabled?: unknown; accentColor?: unknown };
+		const data = JSON.parse(raw) as { sliderMotion?: unknown; galleryProgress?: unknown; quickActionsDisabled?: unknown; accentColor?: unknown };
+		if (typeof data.galleryProgress === "boolean") saved.galleryProgress = data.galleryProgress;
 		if (validAccent(data.accentColor)) saved.accentColor = data.accentColor;
 		if (SLIDER_MOTIONS.includes(data.sliderMotion as SliderMotion))
 			saved.sliderMotion = data.sliderMotion as SliderMotion;
@@ -72,4 +73,9 @@ export function setQuickActionsDisabled(disabled: boolean) {
 	} catch {
 		// sin persistencia
 	}
+}
+
+export function setGalleryProgress(visible: boolean) {
+	appearance.galleryProgress = visible;
+	try { localStorage.setItem(KEY, JSON.stringify(appearance)); } catch { /* optional persistence */ }
 }

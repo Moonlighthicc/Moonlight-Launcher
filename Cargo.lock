@@ -2939,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "moonlightlauncher"
-version = "0.19.1-d"
+version = "0.19.2"
 dependencies = [
  "ablage",
  "aqua",

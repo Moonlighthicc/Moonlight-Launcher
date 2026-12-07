@@ -59,6 +59,7 @@ pub enum AppEvent {
     DError {
         version: Arc<str>,
         message: CompactString,
+        retry: Option<&'static str>,
     },
     JREChanged,
     STChanged,

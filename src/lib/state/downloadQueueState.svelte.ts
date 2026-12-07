@@ -1,5 +1,6 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
+	addToQueue,
 	cancelDownload,
 	getDownloadQueue,
 	getDownloadSnapshot,
@@ -7,6 +8,7 @@ import {
 } from "$lib/api/cubicApi";
 import { onAppEvent } from "$lib/api/launcherService";
 import { t } from "$lib/i18n";
+import type { AppEvent } from "$lib/types/types";
 
 type SegKey =
 	| "Library"
@@ -51,10 +53,7 @@ export interface DownloadQueueItem {
 	/** true mientras se eliminan los archivos de una instalación cancelada. */
 	deleting?: boolean;
 	retryable?: boolean;
-}
-
-function isPackInstall(version: string): boolean {
-	return version.startsWith("modpack-") && !version.startsWith("modpack-update-");
+	retryKind?: "version" | "pack";
 }
 
 function emptySegs(): Record<SegKey, SegProg> {
@@ -227,8 +226,9 @@ async function syncWithBackend(): Promise<void> {
 				downloads.set(version, { ...item, done: true, activeType: null, error: null, retryable: false });
 				removeDownload(version, 4000);
 			} else if (typeof status === "object" && status && "error" in status) {
-				if (r.stage === "awaiting-retry") {
-					downloads.set(version, { ...item, error: status.error, retryable: true });
+				if (r.stage === "awaiting-retry" || r.stage === "version-error") {
+					downloads.set(version, { ...item, error: status.error, retryable: true,
+						retryKind: r.stage === "version-error" ? "version" : "pack", cancellable: r.stage === "awaiting-retry" });
 					continue;
 				}
 				failedVersions.add(version);
@@ -237,6 +237,7 @@ async function syncWithBackend(): Promise<void> {
 					done: true,
 					activeType: null,
 					error: status.error ?? null,
+					retryable: false,
 				});
 				removeDownload(version, 8000);
 			} else if (item.retryable) {
@@ -272,10 +273,10 @@ async function syncWithBackend(): Promise<void> {
 		// Tareas activas que la UI aún no conoce (evento DEnqueue perdido).
 		for (const r of snapshot) {
 			if (downloads.has(r.version) || before.has(r.version)) continue;
-			if (r.stage === "awaiting-retry" && typeof r.status === "object" && r.status && "error" in r.status) {
+			if ((r.stage === "awaiting-retry" || r.stage === "version-error") && typeof r.status === "object" && r.status && "error" in r.status) {
 				downloads.set(r.version, {
 					version: r.version, activeType: null, segs: emptySegs(), done: false,
-					error: r.status.error, retryable: true, cancellable: true,
+					error: r.status.error, retryable: true, retryKind: r.stage === "version-error" ? "version" : "pack", cancellable: r.stage === "awaiting-retry",
 					bytesCurrent: r.bytes_current, bytesTotal: r.bytes_total,
 				});
 				continue;
@@ -348,7 +349,8 @@ export function initDownloadQueueState(): void {
 				cancellable?: boolean;
 			};
 			const existing = downloads.get(version);
-			if (existing?.retryable) {
+			failedVersions.delete(version);
+			if (existing?.retryable && existing.retryKind === "pack") {
 				downloads.set(version, { ...existing, error: null, retryable: false, cancelling: false });
 				return;
 			}
@@ -478,17 +480,14 @@ export function initDownloadQueueState(): void {
 
 	unsubs.push(
 		onAppEvent("DError", (payload) => {
-			const { version, message } = payload.data as {
-				version: string;
-				message?: string;
-			};
+			const { version, message, retry } = payload.data as Extract<AppEvent, { type: "DError" }>["data"];
 			failedVersions.add(version);
 			const item = downloads.get(version);
-			if (isPackInstall(version)) {
+			if (retry) {
 				downloads.set(version, {
 					version, activeType: null, segs: emptySegs(), ...item,
 					done: false, retryable: true, error: message ?? t("sidebar.failed"),
-					cancellable: true,
+					retryKind: retry, cancellable: retry === "pack",
 				});
 				return;
 			}
@@ -498,6 +497,7 @@ export function initDownloadQueueState(): void {
 					done: true,
 					activeType: null,
 					error: message ?? null,
+					retryable: false,
 				});
 			} else {
 				downloads.set(version, {
@@ -517,13 +517,21 @@ function onResync(): void {
 	void syncWithBackend();
 }
 
+
+const retryRequests = new Set<string>();
 export async function retryDownloadTask(version: string): Promise<void> {
+	const item = downloads.get(version);
+	if (!item?.retryable || retryRequests.has(version)) return;
+	retryRequests.add(version);
 	try {
-		await retryModpackDownload(version);
+		if (item.retryKind === "version") await addToQueue(version);
+		else await retryModpackDownload(version);
 	} catch (error) {
 		console.error(`Could not retry download ${version}:`, error);
+	} finally {
+		retryRequests.delete(version);
+		void syncWithBackend();
 	}
-	void syncWithBackend();
 }
 
 export function destroyDownloadQueueState(): void {
@@ -634,6 +642,18 @@ function clampPct(current: number, total: number): number {
 	return Math.min(99, Math.max(0, Math.floor((current / total) * 100)));
 }
 
+export function measuredPct(item: DownloadQueueItem | undefined): number | undefined {
+	if (item && (item.done || item.bytesTotal || (item.activeType && item.segs[item.activeType].total))) {
+		return getOverallPct(item);
+	}
+}
+
+export function downloadSummary(item: DownloadQueueItem | undefined): string {
+	if (!item) return t("downloadProgress.statusConnecting");
+	const pct = measuredPct(item);
+	return pct === undefined ? getStatusLabel(item) : `${getStatusLabel(item)} ${pct}%`;
+}
+
 export function getStatusLabel(item: DownloadQueueItem): string {
 	const keys = {
 		Library: "downloadProgress.statusLibs",
@@ -652,4 +672,16 @@ export function getStatusLabel(item: DownloadQueueItem): string {
 		Jre: "downloadProgress.statusJre",
 	} as const satisfies Record<SegKey, string>;
 	return t(keys[item.activeType ?? (item.started ? "Generic" : "Connecting")]);
+}
+
+export function getPlayDownloadLabel(item: DownloadQueueItem | undefined): string {
+	switch (item?.activeType ?? (item?.started ? "Generic" : "Connecting")) {
+		case "Connecting":
+		case "Resolving": return t("downloadProgress.playConnecting");
+		case "Extracting": return t("downloadProgress.playExtracting");
+		case "Verifying":
+		case "Processing":
+		case "Finishing": return t("downloadProgress.playFinishing");
+		default: return t("downloadProgress.statusGeneric");
+	}
 }

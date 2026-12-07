@@ -464,12 +464,27 @@ impl SettingsManager {
     }
 
     fn recommended_ram_limits(total_gb: u32) -> (u32, u32) {
-        // Reserve roughly a quarter for the OS, bounded to 3–6 GiB when possible.
-        let reserve_gb = total_gb.div_ceil(4).clamp(3, 6);
-        let max_gb = total_gb.saturating_sub(reserve_gb).max(1);
+        // Interpolate between 8 → 5, 16 → 8 and 32 → 12 GiB. Beyond 32 GiB,
+        // leave larger heaps to users who know their modpack needs one.
+        let max_gb = match total_gb {
+            0..=4 => (total_gb / 2).max(1),
+            5..=7 => total_gb - 3,
+            8..=15 => 5 + ((total_gb - 8) * 3 + 4) / 8,
+            16..=31 => 8 + (total_gb - 16 + 2) / 4,
+            _ => 12,
+        };
         // Keep the initial heap modest so Java can grow it as needed.
         let min_gb = (max_gb / 4).clamp(1, 4);
         (min_gb, max_gb)
+    }
+
+    fn recommended_ram_for_bytes(total_bytes: u64) -> (u32, u32, u32) {
+        const GIB: u64 = 1024_u64.pow(3);
+        // Hardware-reserved RAM can make a nominal 16 GiB system report 15.x GiB.
+        let total_gb = (total_bytes as f64 / GIB as f64).round() as u32;
+        let total_gb = total_gb.max(1);
+        let (min_gb, max_gb) = Self::recommended_ram_limits(total_gb);
+        (total_gb, min_gb, max_gb)
     }
 
     /// Returns detected RAM, recommended minimum and recommended maximum in GiB.
@@ -479,8 +494,7 @@ impl SettingsManager {
             let sys = System::new_with_specifics(
                 RefreshKind::new().with_memory(MemoryRefreshKind::new().with_ram()),
             );
-            let total_gb = (sys.total_memory() / 1024_u64.pow(3)).max(1) as u32;
-            let (min_gb, max_gb) = Self::recommended_ram_limits(total_gb);
+            let (total_gb, min_gb, max_gb) = Self::recommended_ram_for_bytes(sys.total_memory());
             info!("RAM detected: {total_gb} GB, min: {min_gb} GB, max: {max_gb} GB");
             (total_gb, min_gb, max_gb)
         })

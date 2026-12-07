@@ -170,13 +170,19 @@ impl ProgressState {
         let active = lock(&self.active);
         // Keep showing a real transfer if other files are still checking or connecting.
         let item = active.values().rev().max_by_key(|item| item.phase);
+        // Once a transfer starts, connection setup for the next file is not a
+        // new batch phase. Keep the logical stage even between active files.
+        let mut stage = lock(&self.current_stage);
+        if let Some(i) = item {
+            if i.phase == TransferPhase::Downloading {
+                *stage = i.download_stage.clone();
+            } else if matches!(*stage, DownloadStage::Verifying | DownloadStage::Connecting) {
+                *stage = if i.phase == TransferPhase::Connecting { DownloadStage::Connecting } else { DownloadStage::Verifying };
+            }
+        }
         let current_item_total = item.map_or_else(|| self.current_item_total.load(Ordering::Relaxed), |i| i.total.load(Ordering::Relaxed));
         DownloadProgress {
-            stage: item.map_or_else(|| lock(&self.current_stage).clone(), |i| match i.phase {
-                TransferPhase::Verifying => DownloadStage::Verifying,
-                TransferPhase::Connecting => DownloadStage::Connecting,
-                TransferPhase::Downloading => i.download_stage.clone(),
-            }),
+            stage: stage.clone(),
             item_current: self.item_current.load(Ordering::Relaxed),
             item_total: self.item_total,
             bytes_current: self.bytes_current.load(Ordering::Relaxed),

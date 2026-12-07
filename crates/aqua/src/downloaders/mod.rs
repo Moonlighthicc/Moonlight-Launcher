@@ -257,7 +257,15 @@ async fn run_download(
         let _ = handle.await;
     }
 
-    result
+    result?;
+    // The byte sampler must no longer overwrite extraction/processor events.
+    if let Some(tx) = &progress_tx {
+        let mut progress = crate::progress::DownloadProgress::empty(0);
+        progress.stage = crate::progress::DownloadStage::Processing;
+        progress.current_item = Some(inner.batch.name());
+        let _ = tx.send(progress);
+    }
+    inner.batch.finalize(progress_tx).await
 }
 
 /// Equivalente en el CDN "mediafiles" de una URL del CDN "edge" de CurseForge.
@@ -428,10 +436,7 @@ async fn run_download_impl(
     if inner_for_finalize.cancel_flag.load(Ordering::Relaxed) {
         return Err(AquaError::Cancelled);
     }
-    result?;
-    inner_for_finalize.batch.finalize(progress_tx).await?;
-
-    Ok(())
+    result
 }
 
 #[cfg(test)]

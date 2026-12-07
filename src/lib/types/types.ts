@@ -406,6 +406,7 @@ export type AppEvent =
 			data: {
 				version: string;
 				message: string;
+				retry?: "pack" | "version" | null;
 			};
 	  }
 	| {

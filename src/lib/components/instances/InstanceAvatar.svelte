@@ -35,7 +35,7 @@
 <span class="avatar {className}" class:frozen={frozenSource === shown} class:selected style:--avatar-size="{size}px">
 	{#key shown}
 		<img src={shown} {alt} loading="lazy" decoding="async" draggable="false"
-			onload={(event) => capture(event.currentTarget)}
+			onload={(event) => { if (event.currentTarget instanceof HTMLImageElement) capture(event.currentTarget); }}
 			onerror={() => { failedSource = source; }} />
 	{/key}
 	<canvas bind:this={canvas} aria-hidden="true"></canvas>

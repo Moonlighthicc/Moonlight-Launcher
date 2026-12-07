@@ -11,7 +11,8 @@
         import { clearGameReady, isGameReady, isLaunching } from "$lib/state/gameReadyState.svelte";
         import {
                 downloads,
-                getOverallPct,
+                getPlayDownloadLabel,
+                measuredPct,
                 hasDownloadFailed,
         } from "$lib/state/downloadQueueState.svelte";
         import InstanceHeader from "./InstanceHeader.svelte";
@@ -33,8 +34,8 @@
         import { openInstanceDir } from "$lib/api/cubicApi";
         import ChevronGlyph from "$lib/components/ui/ChevronGlyph.svelte";
         import { saveSettings, killInst } from "$lib/api/launcherService";
-        import { panelLayout, setPanelOrientationLocked, setGamePanelDock, gamePanelEdge, gamePanelMirrored, type GamePanelDock } from "$lib/state/panelLayoutState.svelte";
-        import { appearance, setSliderMotion, setQuickActionsDisabled } from "$lib/state/appearanceState.svelte";
+        import { panelLayout, setGamePanelDock, gamePanelEdge, gamePanelMirrored, type GamePanelDock } from "$lib/state/panelLayoutState.svelte";
+        import { appearance, setSliderMotion, setGalleryProgress } from "$lib/state/appearanceState.svelte";
         import {
                 resolveTextPos,
                 resolveTileSide,
@@ -149,8 +150,8 @@
         const downloadItem = $derived(downloads.get(
                 downloadKind === "mods" ? modpackDownloadId : selectedInstance.version,
         ));
-        const downloadStarted = $derived(!!downloadItem?.started);
-        const downloadProgress = $derived(downloadItem ? getOverallPct(downloadItem) : 0);
+        const downloadLabel = $derived(getPlayDownloadLabel(downloadItem));
+        const downloadProgress = $derived(measuredPct(downloadItem));
 
         $effect(() => {
                 if (instanceNav.section === "market" && !supportsMods) {
@@ -526,6 +527,21 @@
                 tileContextOpen = true;
         }
 
+        function editTileWithKeys(event: KeyboardEvent, id: TileId) {
+                if (!editing || event.target !== event.currentTarget || event.ctrlKey || event.altKey || event.metaKey) return;
+                const dx = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+                const dy = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+                if (!dx && !dy) return;
+                event.preventDefault();
+                const rect = tileLayout.rects[id];
+                setTileRect(id, clampRect(event.shiftKey ? {
+                        ...rect,
+                        w: Math.min(GRID_COLS - rect.x, rect.w + dx),
+                        h: Math.min(GRID_ROWS - rect.y, rect.h + dy),
+                } : { ...rect, x: rect.x + dx, y: rect.y + dy }));
+                if (tileLayout.zOrder.at(-1) !== id) moveTile(id, "front");
+        }
+
         function onTileClick(event: MouseEvent, id: TileId) {
                 if (editing) return;
                 if (suppressClick) {
@@ -583,8 +599,7 @@
                 rects: Record<TileId, TileRect>;
                 settings: Record<string, unknown>;
                 motion: typeof appearance.sliderMotion;
-                quickActionsDisabled: boolean;
-                panelsLocked: boolean;
+                galleryProgress: boolean;
                 zOrder: TileId[];
                 hidden: TileId[];
         } | null = null;
@@ -599,8 +614,7 @@
                         rects,
                         settings,
                         motion: appearance.sliderMotion,
-                        quickActionsDisabled: appearance.quickActionsDisabled,
-                        panelsLocked: panelLayout.locked,
+                        galleryProgress: appearance.galleryProgress,
                         zOrder: [...tileLayout.zOrder],
                         hidden: [...tileLayout.hidden],
                 };
@@ -618,8 +632,7 @@
                         if (!Object.is(currentSettings[key], snapshot.settings[key])) return true;
                 }
                 if (appearance.sliderMotion !== snapshot.motion) return true;
-                if (appearance.quickActionsDisabled !== snapshot.quickActionsDisabled) return true;
-                if (panelLayout.locked !== snapshot.panelsLocked) return true;
+                if (appearance.galleryProgress !== snapshot.galleryProgress) return true;
                 if (JSON.stringify(tileLayout.zOrder) !== JSON.stringify(snapshot.zOrder)) return true;
                 if (JSON.stringify(tileLayout.hidden) !== JSON.stringify(snapshot.hidden)) return true;
                 for (const id of TILE_IDS) {
@@ -645,8 +658,7 @@
                         const target = launcherStore.settings as unknown as Record<string, unknown>;
                         for (const key of TILE_SETTING_KEYS) target[key] = snapshot.settings[key];
                         setSliderMotion(snapshot.motion);
-                        setQuickActionsDisabled(snapshot.quickActionsDisabled);
-                        setPanelOrientationLocked(snapshot.panelsLocked);
+                        setGalleryProgress(snapshot.galleryProgress);
                         tileLayout.zOrder = [...snapshot.zOrder];
                         tileLayout.hidden = [...snapshot.hidden];
                 }
@@ -928,7 +940,7 @@
                 {launchPending}
                 {downloadKind}
                 {needsDownload}
-                {downloadStarted}
+                {downloadLabel}
                 {downloadProgress}
                 bind:activeSection={instanceNav.section}
                 onPlay={handlePlay}
@@ -1063,6 +1075,8 @@
                                                                         ? "0px"
                                                                         : `${!right && sw ? sw : tier.pad}px`}
                                                                 onpointerdown={(event) => beginDrag(event, id, "move")}
+                                                                onkeydown={(event) => editTileWithKeys(event, id)}
+                                                                aria-describedby={editing ? "tile-editor-help" : undefined}
                                                                 onclick={(event) => onTileClick(event, id)}
                                                                 oncontextmenu={(event) => openTileContextMenu(event, id)}
                                                         >
@@ -1170,6 +1184,7 @@
                                         </div>
                                         </div>
                                         <div class="tile-bar" bind:this={barEl}>
+                                                {#if editing}<span class="tile-editor-help" id="tile-editor-help">{t("workspace.tileKeys")}</span>{/if}
                                                 {#if !editing}
                                                         <button
                                                                 type="button"
@@ -2365,6 +2380,20 @@
                 background: rgba(var(--color-error-rgb), 0.12);
                 border-color: var(--color-error);
                 color: var(--color-error);
+        }
+
+        .tile-editor-help {
+                position: absolute;
+                bottom: calc(100% + 6px);
+                left: 0;
+                width: min(320px, 62cqw);
+                padding: 6px 8px;
+                border: 1px solid var(--border);
+                border-radius: var(--launcher-control-radius);
+                background: var(--bg-sidebar);
+                color: var(--text-secondary);
+                font-size: .73rem;
+                pointer-events: none;
         }
 
         .tile-settings-pop {

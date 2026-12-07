@@ -49,12 +49,9 @@ async fn fetch_manifest_v2(client: &Client) -> Result<ManifestV2, AquaError> {
         return Ok(m);
     }
     let fetched = async {
-        let bytes = crate::utilities::get_with_fallback(client, MOJANG_MANIFEST_URL)
-            .await?
-            .bytes()
-            .await?;
+        let bytes = crate::utilities::fetch_metadata(client, MOJANG_MANIFEST_URL).await?;
         let manifest = parse_manifest(&bytes)?;
-        Ok::<_, AquaError>((manifest, bytes.to_vec()))
+        Ok::<_, AquaError>((manifest, bytes))
     }
     .await;
     match fetched {
@@ -72,28 +69,24 @@ async fn fetch_manifest_v2(client: &Client) -> Result<ManifestV2, AquaError> {
 }
 
 /// Descarga una URL de JSON inmutable una sola vez por sesión.
-async fn fetch_immutable(client: &Client, url: &str) -> Result<Arc<Vec<u8>>, AquaError> {
+async fn fetch_immutable<T>(client: &Client, url: &str, parse: impl Fn(&[u8]) -> Result<T, AquaError>) -> Result<(T, Vec<u8>), AquaError> {
     if let Some(hit) = JSON_CACHE.lock().ok().and_then(|g| g.get(url).cloned()) {
-        return Ok(hit);
+        return Ok((parse(&hit)?, hit.to_vec()));
     }
-    let bytes = crate::utilities::get_with_fallback(client, url)
-        .await?
-        .bytes()
-        .await?;
-    let bytes = Arc::new(bytes.to_vec());
+    let bytes = crate::utilities::fetch_metadata(client, url).await?;
+    // Never poison subsequent manual retries with a broken CDN response.
+    let value = parse(&bytes)?;
     if let Ok(mut g) = JSON_CACHE.lock() {
-        g.insert(url.to_string(), Arc::clone(&bytes));
+        g.insert(url.to_string(), Arc::new(bytes.clone()));
     }
-    Ok(bytes)
+    Ok((value, bytes))
 }
 
 async fn fetch_version_json(
     client: &Client,
     url: &str,
 ) -> Result<(VersionManifest, Vec<u8>), AquaError> {
-    let bytes = fetch_immutable(client, url).await?;
-    let manifest = VersionManifest::from_bytes(&bytes)?;
-    Ok((manifest, bytes.to_vec()))
+    fetch_immutable(client, url, |bytes| Ok(VersionManifest::from_bytes(bytes)?)).await
 }
 
 pub async fn resolve_version_data(
@@ -282,9 +275,7 @@ pub async fn resolve_asset_index(
     client: &Client,
     version: &NormalizedVersion,
 ) -> Result<(VersionAssets, Vec<u8>), AquaError> {
-    let bytes = fetch_immutable(client, &version.asset_index.url).await?;
-    let assets: VersionAssets = serde_json::from_slice(&bytes)?;
-    Ok((assets, bytes.to_vec()))
+    fetch_immutable(client, &version.asset_index.url, |bytes| Ok(serde_json::from_slice(bytes)?)).await
 }
 
 #[cfg(test)]
