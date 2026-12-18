@@ -454,7 +454,17 @@ fn destination_and_metadata_validation_prevent_invalid_exports() {
         input.root.join("pack.mrpack"),
         PathBuf::from("relative.mrpack"),
         dest.with_extension("zip"),
-        dest.parent().unwrap().join("../pack.mrpack"),
+        {
+            // PathBuf::join normalizes .. on Windows verbatim paths before validation.
+            let mut raw = dest.parent().unwrap().as_os_str().to_owned();
+            raw.push(std::path::MAIN_SEPARATOR_STR);
+            raw.push("..");
+            raw.push(std::path::MAIN_SEPARATOR_STR);
+            raw.push("pack.mrpack");
+            let path = PathBuf::from(raw);
+            assert!(path.components().any(|c| matches!(c, Component::ParentDir)));
+            path
+        },
     ] {
         assert!(snapshot(&input, request(&[]), &path).is_err());
     }

@@ -629,8 +629,7 @@
                         class="sc-user-main"
                         role="button"
                         tabindex="0"
-                        title={`${username} (${providerLabel})`}
-                        aria-label={username}
+                        aria-label={`${username} (${providerLabel})`}
                         onclick={() => onopenprofileview?.()}
                         onkeydown={(e) =>
                                 (e.key === "Enter" || e.key === " ") && onopenprofileview?.()}
@@ -1179,17 +1178,17 @@
         }
 
         .sc-name-type {
-                color: var(--text-secondary);
+                color: color-mix(in srgb, var(--accent) 85%, black);
                 transform: translateY(100%);
                 opacity: 0;
         }
 
-        .sc-user:has(.sc-user-main:hover):not(:has(.sc-switch:hover, .sc-name-main :global([data-overflowing]))) .sc-name-main {
+        .sc-user:is(:hover, :has(.sc-user-main:focus-visible)):not(:has(.sc-switch:hover)) .sc-name-main {
                 transform: translateY(-100%);
                 opacity: 0;
         }
 
-        .sc-user:has(.sc-user-main:hover):not(:has(.sc-switch:hover, .sc-name-main :global([data-overflowing]))) .sc-name-type {
+        .sc-user:is(:hover, :has(.sc-user-main:focus-visible)):not(:has(.sc-switch:hover)) .sc-name-type {
                 transform: translateY(0);
                 opacity: 1;
         }

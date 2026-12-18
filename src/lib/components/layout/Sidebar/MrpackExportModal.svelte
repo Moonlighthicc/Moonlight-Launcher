@@ -2,6 +2,7 @@
 	import { formatBytes as formatSize } from "$lib/utils/formatBytes";
 	import { onMount, onDestroy } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
+	import { exportInstanceZip } from "$lib/api/cubicApi";
 	import { save } from "@tauri-apps/plugin-dialog";
 	import ModalBase from "$lib/components/layout/ModalBase.svelte";
 	import ChevronRightIcon from "$lib/icons/ChevronRightIcon.svelte";
@@ -15,7 +16,7 @@
 		type MrpackExportPreview,
 	} from "$lib/api/mrpackExportApi";
 
-	let { open = $bindable(), id }: { open: boolean; id: string } = $props();
+	let { open = $bindable(), id, zip = false }: { open: boolean; id: string; zip?: boolean } = $props();
 	let preview = $state.raw<MrpackExportPreview | null>(null);
 	let name = $state("");
 	let versionId = $state("");
@@ -76,7 +77,7 @@
 		loading = true;
 		error = "";
 		try {
-			const result = await previewMrpackExport(id);
+			const result = await previewMrpackExport(id, zip);
 			if (disposed) return;
 			preview = result;
 			name = result.name;
@@ -121,18 +122,23 @@
 					.join("")
 					.replace(/[<>:"/\\|?*]/g, "_")
 					.replace(/[. ]+$/, "") || "modpack";
+			const extension = zip ? "zip" : "mrpack";
 			const dest = await save({
-				defaultPath: `${filename}.mrpack`,
-				filters: [{ name: "Modrinth Modpack", extensions: ["mrpack"] }],
+				defaultPath: `${filename}.${extension}`,
+				filters: [{ name: zip ? "ZIP" : "Modrinth Modpack", extensions: [extension] }],
 			});
 			if (!dest || disposed) return;
-			const path = await exportInstanceMrpack(id, dest, {
+			const request = {
 				name: name.trim(),
 				versionId: versionId.trim(),
 				summary: summary.trim(),
 				author: author.trim(),
 				selectedPaths: [...selected],
-			});
+			};
+			const path = zip
+				? await exportInstanceZip(id, dest, request)
+				: await exportInstanceMrpack(id, dest, request);
+			if (!path) throw new Error(t("mrpackExport.failed"));
 			showSuccess(
 				t("notifications.exportTitle"),
 				t("notifications.exportSuccess", { path }),
@@ -167,7 +173,7 @@
 		{#each nodes as node (node.entry.path)}
 			<li>
 				{#if node.entry.isDir}
-					<details open={depth === 0}>
+					<details open={depth === 0 && node.leaves.length <= 8}>
 						<summary>
 							<span class="chevron" aria-hidden="true"
 								><ChevronRightIcon size={12} /></span
@@ -189,7 +195,7 @@
 
 <ModalBase
 	bind:open
-	title={t("mrpackExport.title")}
+	title={t(zip ? "mrpackExport.zipTitle" : "mrpackExport.title")}
 	width="720px"
 	closeDisabled={working}
 	scrollBody
@@ -303,13 +309,13 @@
 						{t("mrpackExport.empty")}
 					</p>{/if}
 			</div>
-			<p class="hint">{t("mrpackExport.hint")}</p>
+			<p class="hint">{t(zip ? "mrpackExport.zipHint" : "mrpackExport.hint")}</p>
 		</section>
 	{/if}
 	{#if working}
 		<div class="status" role="status">
 			<span class="spinner"></span>
-			<span>{t("mrpackExport.exporting")}</span>
+			<span>{t(zip ? "mrpackExport.zipExporting" : "mrpackExport.exporting")}</span>
 		</div>
 	{/if}
 	{#if error}
@@ -341,7 +347,7 @@
 				onclick={exportPack}
 			>
 				<Icon name="ui:download" size={16} />
-				{t("mrpackExport.export")}
+				{t(zip ? "mrpackExport.zipExport" : "mrpackExport.export")}
 			</button>
 		</div>
 	{/snippet}

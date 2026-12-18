@@ -544,3 +544,45 @@ fn xmcl_only_applies_explicit_memory_overrides() {
         assert_eq!(candidate.memory, expected);
     }
 }
+
+#[test]
+fn broken_profiles_file_does_not_hide_other_instances_or_their_saves() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    vanilla(root);
+    fs::write(root.join("launcher_profiles.json"), b"{").unwrap();
+    let mut profiles = serde_json::Map::new();
+    for name in ["Alpha", "Beta", "Gamma"] {
+        let saves = root.join(name).join("saves/world");
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(saves.join("level.dat"), name).unwrap();
+        profiles.insert(
+            name.into(),
+            json!({"name": name, "gameDir": name, "lastVersionId": "1.20.1"}),
+        );
+    }
+    write_json(
+        &root.join("launcher_profiles_microsoft_store.json"),
+        json!({"profiles": profiles}),
+    );
+    let rows = scan_root(Provider::Official, root, &[]).unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.iter().filter(|row| row.error.is_some()).count(), 1);
+    let target = tempfile::tempdir().unwrap();
+    for row in rows.iter().filter(|row| row.error.is_none()) {
+        super::super::copy::copy_game(
+            &row.source,
+            &target.path().join(&row.suggested_name),
+            None,
+            &std::sync::atomic::AtomicBool::new(false),
+            |_, _, _| {},
+        )
+        .unwrap();
+    }
+    for name in ["Alpha", "Beta", "Gamma"] {
+        assert_eq!(
+            fs::read_to_string(target.path().join(name).join("saves/world/level.dat")).unwrap(),
+            name
+        );
+    }
+}

@@ -141,6 +141,28 @@ fn manifest_version_from_prefix(bytes: &[u8]) -> Result<CurseForgeManifestVersio
     Err(CurseForgeModpackError::Invalid("Manifest not found in archive prefix".into()))
 }
 
+// Some FTB archives put overrides first and manifest.json just before the ZIP directory.
+// A suffix may start inside compressed data, so only probe exact local file headers.
+fn manifest_version_from_tail(bytes: &[u8]) -> Result<CurseForgeManifestVersion, CurseForgeModpackError> {
+    const NAME: &[u8] = b"manifest.json";
+    const HEADER: usize = 30;
+    let candidates = bytes.windows(HEADER + NAME.len()).enumerate().rev()
+        .filter(|(_, entry)| {
+            entry.starts_with(b"PK\x03\x04")
+                && entry[26..28] == (NAME.len() as u16).to_le_bytes()
+                && &entry[HEADER..] == NAME
+        });
+    for (offset, _) in candidates.take(4) {
+        let mut input = &bytes[offset..];
+        if let Ok(Some(file)) = zip::read::read_zipfile_from_stream(&mut input) {
+            if let Ok(metadata) = read_manifest_version(file) {
+                return Ok(metadata);
+            }
+        }
+    }
+    Err(CurseForgeModpackError::Invalid("Manifest not found in archive suffix".into()))
+}
+
 pub async fn remote_manifest_version(file_id: u32, file_name: &str) -> Result<CurseForgeManifestVersion, CurseForgeModpackError> {
     const MAX_PREFIX: usize = 1024 * 1024;
     if !file_name.to_ascii_lowercase().ends_with(".zip") || file_name.contains(['/', '\\']) {
@@ -150,7 +172,7 @@ pub async fn remote_manifest_version(file_id: u32, file_name: &str) -> Result<Cu
     let url = format!("https://mediafilez.forgecdn.net/files/{}/{}/{}",
         file_id / 1000, file_id % 1000, urlencoding::encode(file_name));
     let download_error = |e: reqwest::Error| CurseForgeModpackError::Download(e.to_string());
-    let mut response = crate::core::http_client::HTTP.get(url)
+    let mut response = crate::core::http_client::HTTP.get(&url)
         .header(reqwest::header::RANGE, format!("bytes=0-{}", MAX_PREFIX - 1))
         .send().await.map_err(download_error)?.error_for_status().map_err(download_error)?;
     let mut bytes = Vec::new();
@@ -165,7 +187,25 @@ pub async fn remote_manifest_version(file_id: u32, file_name: &str) -> Result<Cu
             next_probe = bytes.len() * 2;
         }
     }
-    manifest_version_from_prefix(&bytes)
+    let result = manifest_version_from_prefix(&bytes);
+    if result.is_ok() || bytes.len() < MAX_PREFIX {
+        return result;
+    }
+
+    let mut tail = crate::core::http_client::HTTP.get(&url)
+        .header(reqwest::header::RANGE, format!("bytes=-{MAX_PREFIX}"))
+        .send().await.map_err(download_error)?.error_for_status().map_err(download_error)?;
+    if tail.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return result;
+    }
+    bytes.clear();
+    while let Some(chunk) = tail.chunk().await.map_err(download_error)? {
+        if chunk.len() > MAX_PREFIX - bytes.len() {
+            return result;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    manifest_version_from_tail(&bytes)
 }
 
 pub fn parse_curseforge_modpack(

@@ -19,6 +19,9 @@ use tracing::{info, warn};
 /// Manifiesto escrito por `services::instance_export`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct CubicManifest {
+    pub pack_version: Option<String>,
+    pub author: Option<String>,
+    pub summary: Option<String>,
     pub format_version: u8,
     #[allow(dead_code)]
     pub exported_by: String,
@@ -67,6 +70,9 @@ impl InstanceImporter for CubicProvider {
             loader: Some(manifest.loader),
             loader_version: manifest.loader_version,
             warnings: Vec::new(),
+            pack_version: manifest.pack_version,
+            author: manifest.author,
+            summary: manifest.summary,
             preview_token: String::new(),
         })
     }

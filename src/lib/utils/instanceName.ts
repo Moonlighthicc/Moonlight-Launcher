@@ -9,11 +9,18 @@ export const MAX_INSTANCE_NAME_LEN = 24;
 const FORBIDDEN_CHARS = ["/", "\\", "<", ">", ":", '"', "|", "?", "*"];
 const FORBIDDEN_CHARS_REGEX = /[\\/<>:"|?*]/g;
 
+function isDeviceName(name: string): boolean {
+	return /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9]|LPT[1-9])$/i.test(
+		name.split(".")[0].trimEnd(),
+	);
+}
+
 export function isValidInstanceName(name: string): boolean {
 	const trimmed = name.trim();
 	if (!trimmed) return false;
 	if (trimmed.length > MAX_INSTANCE_NAME_LEN) return false;
-	if (!/[\x20-\x7E]+/.test(trimmed)) return false;
+	if (!/^[\x20-\x7E]+$/.test(trimmed)) return false;
+	if (trimmed.endsWith(".") || isDeviceName(trimmed)) return false;
 	if (trimmed.includes("..")) return false;
 	if (trimmed.split("").some((c) => FORBIDDEN_CHARS.includes(c)))
 		return false;
@@ -34,5 +41,10 @@ export function sanitizeInstanceName(name: string): string {
 	if (clean.length > MAX_INSTANCE_NAME_LEN) {
 		clean = clean.slice(0, MAX_INSTANCE_NAME_LEN).trim();
 	}
-	return clean;
+	clean = clean.replace(/[. ]+$/, "");
+	if (isDeviceName(clean))
+		clean =
+			"_" +
+			clean.slice(0, MAX_INSTANCE_NAME_LEN - 1).replace(/[. ]+$/, "");
+	return clean || "Imported";
 }

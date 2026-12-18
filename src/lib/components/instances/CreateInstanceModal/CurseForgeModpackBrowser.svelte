@@ -104,11 +104,11 @@
 	type ManifestFile = { fileId: number; fileName: string };
 	type ManifestMetadata = { gameVersion: string; loader: string | null };
 	let manifestMetadata = $state<Record<number, ManifestMetadata>>({});
-	let searchLoaders = $state<Record<number, string>>({});
+	let searchLoaders = $state<Record<number, string[]>>({});
 	let searchManifests: {
 		controller: AbortController;
 		queued: Set<number>;
-		jobs: { projectId: number; file: ManifestFile }[];
+		jobs: CurseForgeProject[];
 		active: number;
 	} | undefined;
 	const manifestCache = new Map<number, ManifestMetadata>();
@@ -172,6 +172,7 @@
 				.then((metadata) => {
 					if (request.signal.aborted) return;
 					manifestMetadata[fileId] = metadata;
+					if (selectedPack) rememberLoaders(selectedPack.id, packLoaders([metadata.loader]));
 				})
 				.catch(() => { /* A missing manifest leaves the loader unknown; browsing still works. */ })
 				.finally(() => {
@@ -210,7 +211,7 @@
 			iconUrl: pack.logo?.url ?? null,
 			categories: pack.categories.map((category) => category.name),
 			packLoaders: packLoaders([
-				searchLoaders[pack.id],
+				...(searchLoaders[pack.id] ?? []),
 				...(pack.latestFilesIndexes ?? []).map((file) => file.modLoader),
 				...(pack.latestFiles ?? []).filter((file) => !file.isServerPack).flatMap((file) => curseForgeVersionLoaders(file, pack.latestFilesIndexes)),
 			]),
@@ -232,17 +233,60 @@
 			candidates.sort((a, b) => a.releaseType - b.releaseType || b.fileId - a.fileId)[0];
 	}
 
+	function rememberLoaders(id: number, found: string[]) {
+		if (!found.length) return;
+		const merged = packLoaders([...(searchLoaders[id] ?? []), ...found]);
+		searchLoaders[id] = merged;
+		if (selectedItem?.id === id) {
+			selectedItem = {
+				...selectedItem,
+				packLoaders: packLoaders([...(selectedItem.packLoaders ?? []), ...merged]),
+			};
+		}
+	}
+
+	function versionLoaders(pack: CurseForgeProject, files: CurseForgeFile[]) {
+		return packLoaders(files.filter((file) => file.isAvailable && !file.isServerPack)
+			.flatMap((file) => curseForgeVersionLoaders(file, pack.latestFilesIndexes, pack.latestFiles)));
+	}
+
+	async function resolveSearchLoaders(pack: CurseForgeProject, signal: AbortSignal) {
+		const done = () => signal.aborted || searchLoaders[pack.id]?.length;
+		async function tryManifest(file: ManifestFile) {
+			try {
+				const metadata = await readManifest(file, signal);
+				if (!signal.aborted) rememberLoaders(pack.id, packLoaders([metadata.loader]));
+			} catch {
+				// Older releases may have no readable manifest.
+			}
+		}
+
+		const primary = searchManifestFile(pack);
+		if (primary) await tryManifest({ fileId: primary.fileId, fileName: primary.fileName });
+		if (done()) return;
+
+		const files = await invokeMarket<CurseForgeFile[]>(
+			"get_curseforge_modpack_versions", { modId: pack.id }, signal,
+		);
+		if (done()) return;
+		rememberLoaders(pack.id, versionLoaders(pack, files));
+		// Bound the extra downloads for projects with incomplete metadata.
+		const alternatives = files.filter((file) => file.isAvailable && !file.isServerPack &&
+			file.id !== primary?.fileId && file.fileName?.toLowerCase().endsWith(".zip"));
+		for (const file of alternatives.slice(0, 2)) {
+			if (done()) return;
+			await tryManifest({ fileId: file.id, fileName: file.fileName });
+		}
+	}
+
 	function drainSearchManifests() {
 		const batch = searchManifests;
 		if (!batch) return;
 		const { signal } = batch.controller;
 		while (!signal.aborted && batch.active < 3 && batch.jobs.length) {
-			const { projectId, file } = batch.jobs.shift()!;
+			const pack = batch.jobs.shift()!;
 			batch.active++;
-			void readManifest({ fileId: file.fileId, fileName: file.fileName }, signal)
-				.then(({ loader }) => {
-					if (!signal.aborted && loader) searchLoaders[projectId] = loader;
-				})
+			void resolveSearchLoaders(pack, signal)
 				.catch(() => { /* Leave the badge unset when the manifest is unavailable. */ })
 				.finally(() => {
 					batch.active--;
@@ -256,10 +300,8 @@
 		if (!batch) return;
 		for (const pack of packs) {
 			if (batch.queued.has(pack.id) || projectToItem(pack).packLoaders?.length) continue;
-			const file = searchManifestFile(pack);
-			if (!file) continue;
 			batch.queued.add(pack.id);
-			batch.jobs.push({ projectId: pack.id, file });
+			batch.jobs.push(pack);
 		}
 		drainSearchManifests();
 	}
@@ -284,7 +326,6 @@
 			projects = [];
 			searchManifests?.controller.abort();
 			searchManifests = { controller: new AbortController(), queued: new Set(), jobs: [], active: 0 };
-			searchLoaders = {};
 			description = "";
 		}
 		try {
@@ -346,14 +387,7 @@
 			);
 			if (!alive || request.signal.aborted) return;
 			versions = fetchedVersions;
-			if (selectedItem) selectedItem = {
-				...selectedItem,
-				packLoaders: packLoaders([
-					...(selectedItem.packLoaders ?? []),
-					...fetchedVersions.filter((file) => file.isAvailable && !file.isServerPack)
-						.flatMap((file) => curseForgeVersionLoaders(file, selectedPack?.latestFilesIndexes, selectedPack?.latestFiles)),
-				]),
-			};
+			if (selectedPack) rememberLoaders(selectedPack.id, versionLoaders(selectedPack, fetchedVersions));
 		} catch (err) {
 			if (alive && !request.signal.aborted) installError = String(err);
 		} finally {

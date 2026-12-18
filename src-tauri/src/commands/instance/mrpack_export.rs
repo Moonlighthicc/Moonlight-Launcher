@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 /// Preview is local-only; no hashing or network requests until export is confirmed.
 #[tauri::command]
-pub async fn preview_mrpack_export(id: String) -> Result<ExportPreview, String> {
+pub async fn preview_mrpack_export(id: String, zip: Option<bool>) -> Result<ExportPreview, String> {
     validate_uuid(&id)?;
     let handle = InstanceManager::get()
         .get_handle(&id)
@@ -15,6 +15,16 @@ pub async fn preview_mrpack_export(id: String) -> Result<ExportPreview, String> 
     let guard = handle.try_lock_files()?;
     if handle.is_busy() {
         return Err(InstanceError::Busy.into());
+    }
+    if zip.unwrap_or(false) {
+        use crate::services::instance_export;
+        let input = instance_export::prepare_export(&handle).await?;
+        return tokio::task::spawn_blocking(move || {
+            let _guard = guard;
+            instance_export::preview_zip(&input)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
     }
     let input = mrpack_export::prepare_export(&handle).await?;
     tokio::task::spawn_blocking(move || {

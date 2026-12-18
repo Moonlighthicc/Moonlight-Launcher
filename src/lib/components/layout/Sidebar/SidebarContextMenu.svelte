@@ -1,20 +1,16 @@
 <script lang="ts">
 	import { t } from "$lib/i18n";
 	import { invoke } from "@tauri-apps/api/core";
-	import { exportInstanceZip, openInstanceDir, killInstance } from "$lib/api/cubicApi";
+	import { openInstanceDir, killInstance } from "$lib/api/cubicApi";
 	import { isInstanceDownloading, playInstance } from "$lib/api/instancePlay";
 	import { killInst } from "$lib/api/launcherService";
 	import {
 		launcherStore,
-		removeNotification,
 		showErrorParsed,
-		showInfo,
-		showSuccess,
 	} from "$lib/state/state.svelte";
 	import { InstState, type InstanceDto } from "$lib/types/types";
 	import type { ContextMenuItem } from "$lib/components/layout/ContextMenu.svelte";
 	import type ContextMenuComponent from "$lib/components/layout/ContextMenu.svelte";
-	import { save } from "@tauri-apps/plugin-dialog";
 	import MrpackExportModal from "./MrpackExportModal.svelte";
 
 	type ContextMenuConstructor = typeof ContextMenuComponent;
@@ -52,32 +48,7 @@
 		await loadPromise;
 	}
 
-	async function handleExport(instance: InstanceDto) {
-		try {
-			const dest = await save({
-				defaultPath: `${instance.name}.zip`,
-				filters: [{ name: "ZIP", extensions: ["zip"] }],
-			});
-			if (!dest) return;
-
-			const notificationId = showInfo(
-				t("notifications.exportingTitle"),
-				t("notifications.exportingMessage", { name: instance.name }),
-			);
-
-			const path = await exportInstanceZip(instance.uuid, dest);
-			removeNotification(notificationId);
-
-			if (path) {
-				showSuccess(
-					t("notifications.exportTitle"),
-					t("notifications.exportSuccess", { path }),
-				);
-			}
-		} catch (err) {
-			showErrorParsed(err);
-		}
-	}
+	let zip = $state(false);
 
 	function buildInstanceMenu(instance: InstanceDto, processIds: string[]): ContextMenuItem[] {
 		const isRunning = processIds.length > 0 || instance.status === "started";
@@ -165,12 +136,17 @@
 			{
 				label: t("sidebar.export"),
 				iconName: "ui:download",
-				action: () => void handleExport(instance),
+				action: () => {
+					zip = true;
+					mrpackInstanceId = instance.uuid;
+					mrpackOpen = true;
+				},
 			},
 			{
 				label: t("mrpackExport.title"),
 				iconName: "ui:download",
 				action: () => {
+					zip = false;
 					mrpackInstanceId = instance.uuid;
 					mrpackOpen = true;
 				},
@@ -226,6 +202,6 @@
 
 {#if mrpackOpen}
 	{#key mrpackInstanceId}
-		<MrpackExportModal bind:open={mrpackOpen} id={mrpackInstanceId} />
+		<MrpackExportModal {zip} bind:open={mrpackOpen} id={mrpackInstanceId} />
 	{/key}
 {/if}

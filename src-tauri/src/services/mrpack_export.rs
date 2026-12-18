@@ -72,8 +72,7 @@ pub async fn prepare_export(handle: &InstanceHandle) -> Result<ExportInput> {
 fn validate_minecraft_jar(config: &super::minecraft_jar::MinecraftJarConfig) -> Result<()> {
     if config.files().next().is_some() {
         return Err(
-            "The .mrpack format cannot represent a custom Minecraft JAR or JAR mods"
-                .into(),
+            "The .mrpack format cannot represent a custom Minecraft JAR or JAR mods".into(),
         );
     }
     Ok(())
@@ -91,9 +90,7 @@ fn dependencies(version: &GameVersion) -> Result<BTreeMap<String, String>> {
         }
     };
     if version.mc_version.trim().is_empty() || loader.is_some_and(|(_, v)| v.trim().is_empty()) {
-        return Err(
-            "The instance has no valid Minecraft version/loader for .mrpack".into(),
-        );
+        return Err("The instance has no valid Minecraft version/loader for .mrpack".into());
     }
     let mut deps = BTreeMap::from([("minecraft".into(), version.mc_version.clone())]);
     if let Some((key, value)) = loader {
@@ -172,7 +169,7 @@ fn downloadable_content(path: &str) -> bool {
 }
 
 /// Recheck every ancestor; neither selected leaves nor parent directories may be links.
-fn source_path(root: &Path, relative: &str) -> Result<PathBuf> {
+pub(super) fn source_path(root: &Path, relative: &str) -> Result<PathBuf> {
     if !valid_relative(relative) || internal(relative) {
         return Err(format!("Export path not allowed: {relative}"));
     }
@@ -270,9 +267,7 @@ fn scan(
             fs::metadata(source).map_err(|e| e.to_string())?.len()
         };
         entries[index].size = size;
-        total = total
-            .checked_add(size)
-            .ok_or("Total size out of range")?;
+        total = total.checked_add(size).ok_or("Total size out of range")?;
     }
     Ok(total)
 }
@@ -313,7 +308,7 @@ pub struct Snapshot {
     destination: PathBuf,
 }
 
-fn validate_request(request: &ExportRequest) -> Result<()> {
+pub(super) fn validate_request(request: &ExportRequest) -> Result<()> {
     if request.name.trim().is_empty() || request.version_id.trim().is_empty() {
         return Err("The modpack name and version are required".into());
     }
@@ -328,19 +323,27 @@ fn validate_request(request: &ExportRequest) -> Result<()> {
 }
 
 fn destination(root: &Path, dest: &Path) -> Result<PathBuf> {
+    archive_destination(root, dest, "mrpack")
+}
+
+pub(super) fn archive_destination(root: &Path, dest: &Path, extension: &str) -> Result<PathBuf> {
     if !dest.is_absolute()
         || dest.components().any(|c| matches!(c, Component::ParentDir))
         || !dest
             .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("mrpack"))
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
     {
-        return Err("The destination must be an absolute path to a .mrpack file, without '..'".into());
+        return Err(format!(
+            "The destination must be an absolute path to a .{extension} file, without '..'"
+        ));
     }
     let parent = fs::canonicalize(dest.parent().ok_or("Invalid destination")?)
         .map_err(|e| format!("Destination directory: {e}"))?;
     let dest = parent.join(dest.file_name().ok_or("Invalid destination")?);
     if dest.starts_with(root) {
-        return Err("Save the .mrpack outside the instance directory".into());
+        return Err(format!(
+            "Save the .{extension} outside the instance directory"
+        ));
     }
     match fs::symlink_metadata(&dest) {
         Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
@@ -387,9 +390,7 @@ pub fn snapshot(input: &ExportInput, request: ExportRequest, dest: &Path) -> Res
             use std::os::unix::fs::MetadataExt;
             let current = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
             if current.ino() != opened.ino() || current.dev() != opened.dev() {
-                return Err(format!(
-                    "The file changed during export: {relative}"
-                ));
+                return Err(format!("The file changed during export: {relative}"));
             }
         }
         let mut target = File::create(staging.path().join(files.len().to_string()))
@@ -408,9 +409,7 @@ pub fn snapshot(input: &ExportInput, request: ExportRequest, dest: &Path) -> Res
                 .map_err(|e| e.to_string())?;
             sha1.update(&buffer[..count]);
             sha512.update(&buffer[..count]);
-            size = size
-                .checked_add(count as u64)
-                .ok_or("File is too large")?;
+            size = size.checked_add(count as u64).ok_or("File is too large")?;
         }
         files.push(IndexFile {
             path: relative.clone(),

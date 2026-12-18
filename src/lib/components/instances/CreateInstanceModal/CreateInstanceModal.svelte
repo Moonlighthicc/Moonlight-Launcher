@@ -35,7 +35,6 @@
 	import { instanceVersionId } from "./availableVersions";
 	import ModrinthModpackBrowser from "./ModrinthModpackBrowser.svelte";
 	import CurseForgeModpackBrowser from "./CurseForgeModpackBrowser.svelte";
-	import ModpackImportStep from "./ModpackImportStep.svelte";
 	import InstanceImportStep from "./InstanceImportStep.svelte";
 	import LauncherMigrationStep from "./LauncherMigrationStep.svelte";
 	import {
@@ -59,7 +58,7 @@
 		oninstallfailed?: (name: string) => void;
 	} = $props();
 
-	type Tab = "manual" | "modrinth" | "curseforge" | "local";
+	type Tab = "manual" | "modrinth" | "curseforge";
 	let tab = $state<Tab>("manual");
 	type CreationMode = "choose" | "manual" | "pack" | "instance" | "migration";
 	let mode = $state<CreationMode>("choose");
@@ -81,11 +80,6 @@
 			id: "curseforge",
 			label: t("createInstance.curseforgeTab"),
 			iconName: "brand:curseforge",
-		},
-		{
-			id: "local",
-			label: t("createInstance.localTab"),
-			iconName: "instance:folder",
 		},
 	]);
 
@@ -121,6 +115,7 @@
 	}
 
 	function goBackOnEscape() {
+		if (mode === "instance" && loading) return true;
 		if (mode === "choose") return false;
 		if (mode === "pack") {
 			const browser = tab === "modrinth" ? modrinthBrowser : tab === "curseforge" ? curseForgeBrowser : undefined;
@@ -160,13 +155,8 @@
 	$effect(() => {
 		if (open) {
 			nameMsg = null;
-			if (mrpackPath || instanceZipPath) {
-				tab = "local";
-				mode = instanceZipPath ? "instance" : "pack";
-			} else {
-				tab = "manual";
-				mode = "choose";
-			}
+			tab = "manual";
+			mode = mrpackPath || instanceZipPath ? "instance" : "choose";
 		}
 	});
 
@@ -333,10 +323,10 @@
 <ModalBase
 	bind:open
 	animateResize
-	scrollBody={mode === "manual"}
+	scrollBody={mode === "manual" || mode === "instance"}
 	showScrollToTop={mode === "pack" && (tab === "modrinth" || tab === "curseforge")}
 	title={t("createInstance.title")}
-	width={mode === "pack" || mode === "manual" ? "800px" : "700px"}
+	width={mode === "pack" || mode === "manual" || mode === "instance" ? "800px" : "700px"}
 	closeDisabled={loading && !creatingVersion}
 	onescape={() => !creatingVersion && goBackOnEscape()}
 	onclose={close}
@@ -470,13 +460,14 @@
 		{#key `${mode}:${tab}`}
 			<div
 				class="step-content"
-				class:manual-content={mode === "manual"}
+				class:manual-content={mode === "manual" || mode === "instance"}
 				in:fade|global={{ duration: contentDuration }}
 			>
 				{#if mode === "instance"}
 					<InstanceImportStep
 						onImported={reset}
-						initialPath={instanceZipPath}
+						bind:loading
+						initialPath={instanceZipPath ?? mrpackPath}
 					/>
 				{:else if mode === "migration"}
 					<LauncherMigrationStep onImported={reset} />
@@ -493,13 +484,6 @@
 						onInstallStarted={handleModpackInstallStarted}
 						onInstallFailed={handleModpackInstallFailed}
 						onInstalled={handleModpackInstalled}
-					/>
-				{:else if tab === "local"}
-					<ModpackImportStep
-						bind:loading
-						bind:name
-						onImported={reset}
-						initialPath={mrpackPath}
 					/>
 				{:else}
 					<div class="create-layout" inert={loading}>
@@ -565,7 +549,7 @@
 		gap: 4px;
 		padding: 6px 8px;
 		border: 1px solid transparent;
-		border-radius: var(--border-radius-sm);
+		border-radius: 8px;
 		background: transparent;
 		color: var(--text-secondary);
 		font: inherit;
@@ -590,7 +574,7 @@
 		text-align: left;
 		padding: 20px;
 		border: 1px solid var(--border);
-		border-radius: var(--border-radius-lg, 8px);
+		border-radius: 12px;
 		background: var(--bg-card);
 		color: var(--text-primary);
 		cursor: pointer;
@@ -623,7 +607,7 @@
 		width: 44px;
 		height: 44px;
 		border: 1px solid rgba(var(--accent-rgb), 0.15);
-		border-radius: var(--border-radius-lg, 8px);
+		border-radius: 12px;
 		background: rgba(var(--accent-rgb), 0.07);
 		color: var(--accent);
 	}
@@ -662,7 +646,7 @@
 		padding: 12px;
 		min-width: 0;
 		border: 1px solid var(--border);
-		border-radius: var(--border-radius-lg, 8px);
+		border-radius: 12px;
 		background: transparent;
 		color: var(--text-primary);
 		font: inherit;
@@ -717,7 +701,7 @@
 		font-size: 0.8rem;
 		background: rgba(var(--color-error-rgb), 0.1);
 		border: 1px solid rgba(var(--color-error-rgb), 0.2);
-		border-radius: 6px;
+		border-radius: 8px;
 		padding: 10px;
 		text-align: center;
 		font-weight: 500;
@@ -728,7 +712,7 @@
 		gap: 4px;
 		padding: 4px;
 		border: 1px solid var(--border);
-		border-radius: var(--border-radius-lg, 8px);
+		border-radius: 12px;
 		background: var(--bg-input);
 	}
 
@@ -741,7 +725,7 @@
 		gap: 6px;
 		padding: 8px;
 		border: 1px solid transparent;
-		border-radius: var(--border-radius-sm);
+		border-radius: 8px;
 		background: transparent;
 		color: var(--text-secondary);
 		font-size: 0.78rem;

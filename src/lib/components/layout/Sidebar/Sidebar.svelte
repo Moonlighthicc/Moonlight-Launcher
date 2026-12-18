@@ -148,7 +148,6 @@
                         t("sidebar.settings"),
                         username,
                         userTypeLabel,
-                        isPremium,
                 ];
                 if (asideEl && horizontal) void tick().then(fitBar);
         });
@@ -298,7 +297,6 @@
 
         let activeUser = $derived(getActiveUser());
         let username = $derived(activeUser?.username ?? "Steve");
-        let isPremium = $derived(activeUser?.user_type === "Microsoft");
         let userTypeLabel = $derived(
                 t(
                         `userMenu.short.${activeUser ? getAccountProvider(activeUser) : "offline"}`,
@@ -518,7 +516,6 @@
                         <UserProfile
                                 {username}
                                 {avatarSvg}
-                                {isPremium}
                                 {userTypeLabel}
                                 placement={horizontal && dock === "top" ? "down" : "up"}
                                 arrowBefore={dock === "right"}
@@ -849,9 +846,15 @@
                 border: 1px solid var(--border-color);
                 border-radius: var(--border-radius-sm);
                 overflow: hidden;
-                width: calc(100% + 2 * var(--sidebar-padding-x, 12px));
-                margin-left: calc(-1 * var(--sidebar-padding-x, 12px));
-                margin-right: calc(-1 * var(--sidebar-padding-x, 12px));
+        }
+
+        .sidebar:not(.horizontal) .sidebar-sections {
+                align-self: stretch;
+                margin-inline: calc(-1 * var(--sidebar-edge-inset, 5px)) calc(-1 * var(--sidebar-padding-x, 12px));
+        }
+
+        .sidebar.dock-right:not(.horizontal) .sidebar-sections {
+                margin-inline: calc(-1 * var(--sidebar-padding-x, 12px)) calc(-1 * var(--sidebar-edge-inset, 5px));
         }
 
         .tools-group {
@@ -861,7 +864,7 @@
                 width: 100%;
         }
 
-        .sidebar:not(.horizontal) .tools-group { padding: 7px; }
+        .sidebar:not(.horizontal) .tools-group { padding: 7px 10px; }
 
         .sidebar:not(.horizontal) .tools-btn { min-height: 34px; }
 
@@ -1215,7 +1218,6 @@
 
                 .sidebar:not(.horizontal) .sidebar-sections {
                         margin-inline: calc(-1 * var(--sidebar-edge-inset, 5px)) -10px;
-                        width: calc(100% + 10px + var(--sidebar-edge-inset, 5px));
                 }
 
                 .sidebar.dock-right:not(.horizontal) .sidebar-sections {

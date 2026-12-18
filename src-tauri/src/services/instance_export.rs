@@ -8,6 +8,7 @@
 //! - `icon.png`            icono personalizado de la instancia, si existe.
 //! - `cubic-manifest.json` metadatos extra propios de moonlauncher.
 
+use super::mrpack_export::{self, ExportPreview, ExportRequest};
 use crate::services::InstOverrides;
 use crate::services::instance_manager::InstanceHandle;
 use crate::services::modpack::{self, PackState};
@@ -95,6 +96,96 @@ pub async fn prepare_export(handle: &InstanceHandle) -> Result<ExportInput, Stri
 
 /// Genera el ZIP en la ruta indicada.
 pub fn export_to_zip(input: &ExportInput, dest: &Path) -> Result<PathBuf, String> {
+    write_zip(input, dest, None)
+}
+
+pub fn preview_zip(input: &ExportInput) -> Result<ExportPreview, String> {
+    let mut preview = mrpack_export::preview(&mrpack_export::ExportInput {
+        root: input.instance_dir.clone(),
+        name: input.name.clone(),
+        dependencies: std::collections::BTreeMap::from([
+            ("Minecraft".into(), input.mc_version.clone()),
+            (
+                "Loader".into(),
+                format!(
+                    "{} {}",
+                    input.loader_name,
+                    input.loader_version.as_deref().unwrap_or("")
+                ),
+            ),
+        ]),
+        icon: input.icon_src.clone(),
+    })?;
+    preview.entries.retain(|entry| {
+        let path = entry.path.as_str();
+        modpack::valid_path(path).is_ok()
+            && (GAME_DATA_ENTRIES.contains(&path.split('/').next().unwrap_or_default())
+                || input.modpack.as_ref().is_some_and(|pack| {
+                    pack.files.contains_key(path)
+                        || (entry.is_dir
+                            && pack
+                                .files
+                                .range(format!("{path}/")..)
+                                .next()
+                                .is_some_and(|(key, _)| key.starts_with(&format!("{path}/"))))
+                }))
+    });
+    if let Some(pack) = &input.modpack {
+        if !pack.version.trim().is_empty() {
+            preview.version_id.clone_from(&pack.version);
+        }
+    }
+    Ok(preview)
+}
+
+pub fn export_selected(
+    mut input: ExportInput,
+    dest: &Path,
+    mut request: ExportRequest,
+) -> Result<PathBuf, String> {
+    mrpack_export::validate_request(&request)?;
+    if request.name.chars().any(char::is_control) {
+        return Err("Invalid instance name".into());
+    }
+    let root = std::fs::canonicalize(&input.instance_dir).map_err(|e| e.to_string())?;
+    let target = mrpack_export::archive_destination(&root, dest, "zip")?;
+    let available = preview_zip(&input)?
+        .entries
+        .into_iter()
+        .filter(|e| !e.is_dir)
+        .map(|e| e.path)
+        .collect::<std::collections::HashSet<_>>();
+    request.selected_paths.sort();
+    request.selected_paths.dedup();
+    for path in &request.selected_paths {
+        if !available.contains(path) {
+            return Err(format!("Missing or excluded file: {path}"));
+        }
+    }
+    input.instance_dir = root;
+    input.name = request.name.trim().into();
+    if let Some(pack) = &mut input.modpack {
+        pack.files
+            .retain(|path, _| request.selected_paths.binary_search(path).is_ok());
+        pack.identities
+            .retain(|path, _| pack.files.contains_key(path));
+        pack.name.clone_from(&input.name);
+        pack.version.clone_from(&request.version_id);
+        pack.author = (!request.author.is_empty()).then(|| request.author.clone());
+    }
+    let temp = tempfile::NamedTempFile::new_in(target.parent().ok_or("Invalid destination")?)
+        .map_err(|e| e.to_string())?
+        .into_temp_path();
+    write_zip(&input, &temp, Some(&request))?;
+    temp.persist(&target).map_err(|e| e.to_string())?;
+    Ok(dest.to_owned())
+}
+
+fn write_zip(
+    input: &ExportInput,
+    dest: &Path,
+    request: Option<&ExportRequest>,
+) -> Result<PathBuf, String> {
     input.minecraft_jar.validate()?;
     if let Some(state) = &input.modpack {
         if state.schema_version != 1 {
@@ -122,7 +213,7 @@ pub fn export_to_zip(input: &ExportInput, dest: &Path) -> Result<PathBuf, String
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
 
-    let manifest = build_cubic_manifest(input);
+    let manifest = build_cubic_manifest(input, request);
     write_zip_file(
         &mut zip,
         "cubic-manifest.json",
@@ -145,41 +236,54 @@ pub fn export_to_zip(input: &ExportInput, dest: &Path) -> Result<PathBuf, String
     zip.add_directory(".minecraft", options)
         .map_err(|e| format!("Could not add the .minecraft directory: {e}"))?;
 
-    for entry in GAME_DATA_ENTRIES {
-        let src = input.instance_dir.join(entry);
-        if !src.exists() {
-            continue;
+    if let Some(request) = request {
+        for path in &request.selected_paths {
+            let source = mrpack_export::source_path(&input.instance_dir, path)?;
+            let mut file = std::fs::File::open(source).map_err(|e| e.to_string())?;
+            mrpack_export::source_path(&input.instance_dir, path)?;
+            if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+                return Err(format!("Not a file: {path}"));
+            }
+            zip.start_file(format!(".minecraft/{path}"), options)
+                .map_err(|e| e.to_string())?;
+            std::io::copy(&mut file, &mut zip).map_err(|e| e.to_string())?;
         }
-        let zip_path = PathBuf::from(".minecraft").join(entry);
-        add_path_to_zip(&mut zip, &src, &zip_path, options, true)
-            .map_err(|e| format!("Failed to compress {:?}: {e}", src))?;
-    }
-
-    if let Some(state) = &input.modpack {
-        for relative in state.files.keys() {
-            // Las carpetas habituales ya se incluyen completas, sin duplicar entradas.
-            if GAME_DATA_ENTRIES
-                .iter()
-                .any(|entry| Path::new(relative).starts_with(entry))
-            {
+    } else {
+        for entry in GAME_DATA_ENTRIES {
+            let src = input.instance_dir.join(entry);
+            if !src.exists() {
                 continue;
             }
-            let source = modpack::checked_path(&input.instance_dir, relative)?;
-            // Un archivo eliminado localmente conserva su procedencia, no se recrea.
-            if !source.is_file() {
-                continue;
+            let zip_path = PathBuf::from(".minecraft").join(entry);
+            add_path_to_zip(&mut zip, &src, &zip_path, options, true)
+                .map_err(|e| format!("Failed to compress {:?}: {e}", src))?;
+        }
+
+        if let Some(state) = &input.modpack {
+            for relative in state.files.keys() {
+                // Las carpetas habituales ya se incluyen completas, sin duplicar entradas.
+                if GAME_DATA_ENTRIES
+                    .iter()
+                    .any(|entry| Path::new(relative).starts_with(entry))
+                {
+                    continue;
+                }
+                let source = modpack::checked_path(&input.instance_dir, relative)?;
+                // Un archivo eliminado localmente conserva su procedencia, no se recrea.
+                if !source.is_file() {
+                    continue;
+                }
+                add_path_to_zip(
+                    &mut zip,
+                    &source,
+                    &PathBuf::from(".minecraft").join(relative),
+                    options,
+                    true,
+                )
+                .map_err(|e| format!("Failed to compress {:?}: {e}", source))?;
             }
-            add_path_to_zip(
-                &mut zip,
-                &source,
-                &PathBuf::from(".minecraft").join(relative),
-                options,
-                true,
-            )
-            .map_err(|e| format!("Failed to compress {:?}: {e}", source))?;
         }
     }
-
     for file in input.minecraft_jar.files() {
         let relative = PathBuf::from(super::minecraft_jar::INPUT_DIR).join(&file.file);
         let source = input.instance_dir.join(&relative);
@@ -334,7 +438,7 @@ struct CubicManifest {
     modpack: Option<PackState>,
 }
 
-fn build_cubic_manifest(input: &ExportInput) -> String {
+fn build_cubic_manifest(input: &ExportInput, request: Option<&ExportRequest>) -> String {
     let manifest = CubicManifest {
         format_version: 1,
         exported_by: "moonlauncher",
@@ -351,7 +455,13 @@ fn build_cubic_manifest(input: &ExportInput) -> String {
         modpack: input.modpack.clone(),
     };
 
-    serde_json::to_string_pretty(&manifest).expect("manifest serializable")
+    let mut json = serde_json::to_value(manifest).expect("manifest serializable");
+    if let Some(pack) = request {
+        json["pack_version"] = pack.version_id.clone().into();
+        json["author"] = pack.author.clone().into();
+        json["summary"] = pack.summary.clone().into();
+    }
+    serde_json::to_string_pretty(&json).expect("manifest serializable")
 }
 
 fn loader_to_mmc_uid(loader: &Loader) -> Option<&'static str> {

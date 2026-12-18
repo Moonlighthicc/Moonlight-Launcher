@@ -49,6 +49,9 @@ impl InstanceImporter for MultimcProvider {
                 .as_ref()
                 .and_then(|gv| gv.loader.version().map(|s| s.to_string())),
             warnings: build_warnings(&meta),
+            pack_version: None,
+            author: None,
+            summary: None,
             preview_token: String::new(),
         })
     }

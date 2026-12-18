@@ -1,4 +1,6 @@
 <script lang="ts">
+        import ModalBase from "$lib/components/layout/ModalBase.svelte";
+        import InstanceImportStep from "$lib/components/instances/CreateInstanceModal/InstanceImportStep.svelte";
         import { onMount, onDestroy, tick } from "svelte";
         import { lazyComponent } from "$lib/utils/lazyComponent.svelte";
         import "../styles/App.css";
@@ -130,10 +132,16 @@
         let versionDownloaderOpen = $state(false);
         let openCreateModal = $state(false);
         let showProfileView = $state(false);
-        let droppedMrpackPath = $state<string | null>(null);
-        let droppedInstanceZipPath = $state<string | null>(null);
-        let isDragOver = $state(false);
+        let dropPath = $state("");
+        let dropOpen = $state(false);
+        let dropBusy = $state(false);
         let dragPaths = $state<string[]>([]);
+        const dragPack = $derived(dragPaths.find((path) => /\.(mrpack|zip)$/i.test(path)));
+        function portalDrop(node: HTMLElement) {
+                document.body.appendChild(node);
+                return { destroy: () => node.remove() };
+        }
+        let isDragOver = $state(false);
         let editingInstance = $state<InstanceDto | null>(null);
         let showTutorial = $state(false);
         const settingsPanel = lazyComponent(
@@ -384,23 +392,13 @@
                                         isDragOver = false;
                                         const paths =
                                                 (event.payload as { paths: string[] }).paths ?? [];
-                                        const zipFile = paths.find((p: string) =>
-                                                /\.zip$/i.test(p),
-                                        );
-                                        const mrpackFile = paths.find((p: string) =>
-                                                /\.mrpack$/i.test(p),
-                                        );
                                         const themeFile = paths.find((p) => p.toLowerCase().endsWith(`.${THEME_EXTENSION}`));
-                                        if (themeFile) {
+                                        const archive = paths.find((path) => /\.(mrpack|zip)$/i.test(path));
+                                        if (archive && !dropBusy) {
+                                                dropPath = archive;
+                                                dropOpen = true;
+                                        } else if (themeFile) {
                                                 void handleThemeDrop(themeFile);
-                                        } else if (mrpackFile) {
-                                                droppedMrpackPath = mrpackFile;
-                                                droppedInstanceZipPath = null;
-                                                openCreateModal = true;
-                                        } else if (zipFile) {
-                                                droppedMrpackPath = null;
-                                                droppedInstanceZipPath = zipFile;
-                                                openCreateModal = true;
                                         }
                                         dragPaths = [];
                                 }
@@ -816,13 +814,13 @@
                 data-sidebar-dock={dock}
         >
                 {#if isDragOver}
-                        <div class="drag-overlay">
+                        <div class="drag-overlay" use:portalDrop role="status">
                                 <div class="drag-overlay-content">
                                         <div class="drag-icon">
                                                 <Icon name="instance:box" size={48} />
                                         </div>
-                                        <h2>{t("main.dropTitle")}</h2>
-                                        <p>{t("main.dropDesc")}</p>
+                                        <h2>{t(dragPack ? "mrpackExport.drop" : "main.dropTitle")}</h2>
+                                        <p>{dragPack?.split(/[\\/]/).pop() ?? t("main.dropDesc")}</p>
                                 </div>
                         </div>
                 {/if}
@@ -1024,11 +1022,17 @@
                 <VersionDownloaderComponent bind:open={versionDownloaderOpen} />
         {/if}
 
+        {#if dropOpen}
+                <ModalBase bind:open={dropOpen} title={t("mrpackExport.importTitle")} width="620px" scrollBody closeDisabled={dropBusy}>
+                        {#key dropPath}
+                                <InstanceImportStep initialPath={dropPath} bind:loading={dropBusy} onImported={() => (dropOpen = false)} />
+                        {/key}
+                </ModalBase>
+        {/if}
+
         {#if CreateInstanceModal}
                 <CreateInstanceModal
                         bind:open={openCreateModal}
-                        bind:mrpackPath={droppedMrpackPath}
-                        bind:instanceZipPath={droppedInstanceZipPath}
                         oninstallstarted={(name) => (pendingModpackName = name)}
                         oninstallfailed={(name) => {
                                 if (pendingModpackName === name) pendingModpackName = null;
@@ -1096,7 +1100,8 @@
         .drag-overlay {
                 position: fixed;
                 inset: 0;
-                z-index: 9999;
+                z-index: 2147483647;
+                pointer-events: none;
                 background: var(--bg-overlay);
                 display: flex;
                 align-items: center;
@@ -1106,10 +1111,18 @@
 
         .drag-overlay-content {
                 text-align: center;
-                color: var(--media-overlay-text);
+                color: var(--text-primary);
+                padding: 32px;
+                max-width: min(460px, 80vw);
+                overflow-wrap: anywhere;
+                background: var(--bg-sidebar);
+                border: 2px dashed var(--accent);
+                border-radius: var(--border-radius-lg);
+                box-shadow: var(--shadow-lg);
         }
 
         .drag-overlay-content .drag-icon {
+                color: var(--accent);
                 display: flex;
                 justify-content: center;
                 align-items: center;

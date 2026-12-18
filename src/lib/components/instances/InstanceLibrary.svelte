@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SegmentedControl from "$lib/components/settings/SegmentedControl.svelte";
 	import Icon from "$lib/icons/Icon.svelte";
 	import { getPreviewIconSrc, getLoaderLogo } from "$lib/icons/logos";
 	import InstanceAvatar from "./InstanceAvatar.svelte";
@@ -119,12 +120,15 @@
 						<input type="search" bind:value={search} placeholder={t("library.search")} aria-label={t("library.search")} />
 					</label>
 					<div class="library-sort"><SortFilter /></div>
-					<div class="view-picker" role="group" aria-label={t("workspace.libraryView")}>
-						{#each libraryViews as view}
-							<button type="button" aria-pressed={workspaceAppearance.libraryView === view}
-								onclick={() => updateWorkspaceAppearance({ libraryView: view })}>{t(`workspace.options.${view}`)}</button>
-						{/each}
-					</div>
+					<SegmentedControl
+						label={t("workspace.libraryView")}
+						value={workspaceAppearance.libraryView}
+						options={libraryViews.map((value) => ({ value, label: t(`workspace.options.${value}`) }))}
+						onchange={(value) => {
+							const libraryView = libraryViews.find((view) => view === value);
+							if (libraryView) updateWorkspaceAppearance({ libraryView });
+						}}
+					/>
 				</div>
 			</div>
 		{/if}
@@ -225,9 +229,6 @@
 	.search:focus-within { border-color: var(--accent); }
 	.search input { flex: 1; width: 100%; min-width: 0; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: .8rem; outline: none; }
 	.search input::placeholder { color: var(--text-secondary); }
-	.view-picker { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--launcher-control-radius); background: var(--bg-input); }
-	.view-picker button { min-height: 30px; padding: 2px 8px; border-radius: 6px; color: var(--text-secondary); font: inherit; font-size: .78rem; cursor: pointer; }
-	.view-picker button:is(:hover, [aria-pressed="true"]) { background: var(--launcher-selected); color: var(--text-primary); }
 	.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 182px), 1fr)); gap: clamp(10px, 1.6cqi, 18px); }
 	.cards.list { grid-template-columns: minmax(0, 1fr); gap: 5px; }
 	.card { display: flex; flex-direction: column; position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--border); border-radius: var(--launcher-control-radius); background: var(--launcher-surface); }

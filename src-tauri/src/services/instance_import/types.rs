@@ -16,6 +16,9 @@ pub struct InstanceImportPlan {
     pub loader: Option<String>,
     pub loader_version: Option<String>,
     pub warnings: Vec<String>,
+    pub pack_version: Option<String>,
+    pub author: Option<String>,
+    pub summary: Option<String>,
     pub preview_token: String,
 }
 

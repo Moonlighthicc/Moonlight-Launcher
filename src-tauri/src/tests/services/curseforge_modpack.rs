@@ -27,6 +27,26 @@ fn pack(root: &Path, manifest: serde_json::Value, entries: &[(&str, &[u8])]) -> 
 }
 
 #[test]
+fn reads_stoneblock_style_manifest_after_large_overrides() {
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    archive.start_file("overrides/config.bin", options.compression_method(zip::CompressionMethod::Stored)).unwrap();
+    archive.write_all(&vec![0; 1024 * 1024]).unwrap();
+    archive.start_file("manifest.json", options).unwrap();
+    let mut legacy = manifest();
+    legacy["minecraft"] = serde_json::json!({
+        "version": "1.12.2",
+        "modLoaders": [{"id": "forge-14.23.5.2846", "primary": true}]
+    });
+    archive.write_all(&serde_json::to_vec(&legacy).unwrap()).unwrap();
+    let bytes = archive.finish().unwrap().into_inner();
+    assert!(manifest_version_from_tail(&bytes[..1024 * 1024]).is_err());
+    let metadata = manifest_version_from_tail(&bytes[bytes.len() - 4096..]).unwrap();
+    assert_eq!(metadata.game_version, "1.12.2");
+    assert_eq!(metadata.loader, Some("forge"));
+}
+
+#[test]
 fn legacy_forge_loader_is_read_from_a_partial_archive() {
     let temp = tempfile::tempdir().unwrap();
     let mut legacy = manifest();

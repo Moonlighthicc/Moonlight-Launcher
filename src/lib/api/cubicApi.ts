@@ -304,11 +304,13 @@ export async function openInstanceDir(
 export async function exportInstanceZip(
 	instanceId: string,
 	dest: string,
+	request?: import("./mrpackExportApi").MrpackExportRequest,
 ): Promise<string | null> {
 	return (
 		(await invokeWithFallback<string>("export_instance_zip", {
 			id: instanceId,
 			dest,
+			request,
 		})) ?? null
 	);
 }
@@ -626,7 +628,12 @@ export async function parseMrpack(path: string): Promise<MrpackInfo | null> {
 
 export async function parseLocalModpack(
 	path: string,
+	probe = false,
 ): Promise<LocalModpackInfo | null> {
+	if (probe) {
+		// A regular instance ZIP has no pack manifest. Avoid an error toast during detection.
+		return invoke<LocalModpackInfo>("parse_local_modpack", { path }).catch(() => null);
+	}
 	return (
 		(await invokeWithFallback<LocalModpackInfo>("parse_local_modpack", {
 			path,

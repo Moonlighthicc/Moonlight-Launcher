@@ -33,3 +33,20 @@ test("migration validates edited names and normalized duplicates", () => {
 	}
 	expect(validMigrationNames(["World", "Modded"], ["Existing"])).toBe(true);
 });
+
+test("Windows migration keeps every target unique and portable", () => {
+	const names = suggestMigrationNames(
+		["World", "WORLD", "aux.dat", "A".repeat(23) + ".4", "NUL"],
+		["world"],
+	);
+	expect(names).toEqual([
+		"World (2)",
+		"WORLD (3)",
+		"_aux.dat",
+		"A".repeat(23),
+		"_NUL",
+	]);
+	expect(validMigrationNames(names, ["world"])).toBe(true);
+	for (const invalid of ["Pack 1я", "nul.txt", "com1", "pack.", "World"])
+		expect(validMigrationNames([invalid], ["world"])).toBe(false);
+});

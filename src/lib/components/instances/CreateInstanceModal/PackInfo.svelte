@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { CurseForgeModpackInfo, MrpackInfo } from "$lib/types/types";
+	import { getLoaderLogo } from "$lib/icons/logos";
 	import { t } from "$lib/i18n";
 
 	type PackInfoData = MrpackInfo | CurseForgeModpackInfo;
@@ -8,10 +9,12 @@
 		packInfo,
 		format = "modrinth",
 		onChangeFile,
+		disabled = false,
 	}: {
 		packInfo: PackInfoData;
 		format?: "modrinth" | "curseforge";
 		onChangeFile: () => void;
+		disabled?: boolean;
 	} = $props();
 
 	function getPackName(info: PackInfoData): string {
@@ -42,9 +45,7 @@
 
 <div class="pack-info">
 	<div class="pack-header">
-		{#if packInfo.icon}
-			<img src={packInfo.icon} alt="" class="pack-icon" />
-		{/if}
+		<img src={packInfo.icon || getLoaderLogo(packInfo.loader ?? "vanilla")} alt="" class="pack-icon" />
 		<div class="pack-header-info">
 			<div class="info-row">
 				<span class="info-label">{t("modpack.info.pack")}</span>
@@ -98,7 +99,7 @@
 		</div>
 	</div>
 </div>
-<button type="button" class="btn-change-file" onclick={onChangeFile}>
+<button type="button" class="btn-change-file" onclick={onChangeFile} {disabled}>
 	{t("createInstance.importInstanceChangeFile")}
 </button>
 
@@ -109,7 +110,7 @@
 		gap: 8px;
 		padding: 12px;
 		background: rgba(var(--accent-rgb, 255, 255, 255), 0.02);
-		border-radius: var(--border-radius-sm);
+		border-radius: 8px;
 		border: 1px solid var(--border);
 	}
 
@@ -122,7 +123,7 @@
 	.pack-icon {
 		width: 56px;
 		height: 56px;
-		border-radius: var(--border-radius-sm);
+		border-radius: 8px;
 		object-fit: cover;
 		flex-shrink: 0;
 		background: var(--bg-card);
@@ -130,16 +131,17 @@
 
 	.pack-header-info {
 		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+		gap: 12px;
 		min-width: 0;
 	}
 
 	.info-row {
 		display: flex;
-		align-items: baseline;
-		gap: 8px;
+		flex-direction: column;
+		gap: 4px;
+		min-width: 0;
 	}
 
 	.info-label {
@@ -148,7 +150,7 @@
 		color: var(--text-secondary);
 		text-transform: uppercase;
 		letter-spacing: 0.5px;
-		min-width: 80px;
+		min-width: 0;
 		flex-shrink: 0;
 	}
 
@@ -170,7 +172,7 @@
 		padding: 6px 12px;
 		background: none;
 		border: 1px solid var(--border);
-		border-radius: var(--border-radius-sm);
+		border-radius: 8px;
 		color: var(--text-secondary);
 		font-size: 0.75rem;
 		cursor: pointer;
@@ -179,8 +181,10 @@
 			border-color 0.15s;
 	}
 
-	.btn-change-file:hover {
+	.btn-change-file:disabled { opacity: .5; cursor: not-allowed; }
+	.btn-change-file:hover:not(:disabled) {
 		color: var(--text-primary);
 		border-color: var(--text-secondary);
 	}
+	.info-row:has(.summary) { grid-column: 1 / -1; }
 </style>

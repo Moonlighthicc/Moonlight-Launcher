@@ -25,8 +25,8 @@ export interface MrpackExportRequest {
 	selectedPaths: string[];
 }
 
-export const previewMrpackExport = (id: string) =>
-	invoke<MrpackExportPreview>("preview_mrpack_export", { id });
+export const previewMrpackExport = (id: string, zip = false) =>
+	invoke<MrpackExportPreview>("preview_mrpack_export", { id, zip });
 
 export const exportInstanceMrpack = (
 	id: string,

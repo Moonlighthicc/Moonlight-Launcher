@@ -660,22 +660,33 @@ fn official(root: &Path, latest: &[(String, String)]) -> Result<Vec<Candidate>, 
         return Err("launcher_profiles.json not found".into());
     }
     let mut profiles = Vec::new();
+    let mut result = Vec::new();
     for profiles_path in profiles_paths {
-        let json: Value =
-            serde_json::from_slice(&fs::read(profiles_path).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-        for (id, profile) in json
-            .get("profiles")
-            .and_then(Value::as_object)
-            .ok_or("Invalid launcher profiles")?
-        {
-            let entry = (id.clone(), profile.clone());
+        let entries = fs::read(&profiles_path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).map_err(|e| e.to_string()))
+            .and_then(|mut json| match json.get_mut("profiles").map(Value::take) {
+                Some(Value::Object(entries)) => Ok(entries),
+                _ => Err("Invalid launcher profiles".into()),
+            });
+        let entries = match entries {
+            Ok(entries) => entries,
+            Err(error) => {
+                let name = profiles_path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                result.push(candidate(&name, root.to_path_buf(), root, Err(error)));
+                continue;
+            }
+        };
+        for (id, profile) in entries {
+            let entry = (id, profile);
             if !profiles.contains(&entry) {
                 profiles.push(entry);
             }
         }
     }
-    let mut result = Vec::new();
     for (id, profile) in profiles {
         let name = profile
             .get("name")
@@ -708,7 +719,7 @@ fn official(root: &Path, latest: &[(String, String)]) -> Result<Vec<Candidate>, 
         result[i].shared_directory = result
             .iter()
             .enumerate()
-            .any(|(j, c)| i != j && c.source == result[i].source);
+            .any(|(j, c)| i != j && c.error.is_none() && c.source == result[i].source);
     }
     Ok(result)
 }

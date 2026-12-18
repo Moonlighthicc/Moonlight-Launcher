@@ -2,11 +2,16 @@ use super::launch::validate_uuid;
 use crate::core::InstanceError;
 use crate::services::InstanceManager;
 use crate::services::instance_export::{export_to_zip, prepare_export};
+use crate::services::mrpack_export::ExportRequest;
 use std::path::{Component, PathBuf};
 use tracing::{error, info};
 
 #[tauri::command]
-pub async fn export_instance_zip(id: String, dest: String) -> Result<String, String> {
+pub async fn export_instance_zip(
+    id: String,
+    dest: String,
+    request: Option<ExportRequest>,
+) -> Result<String, String> {
     validate_uuid(&id)?;
     info!("Exporting instance {} to '{}'", id, dest);
 
@@ -30,7 +35,11 @@ pub async fn export_instance_zip(id: String, dest: String) -> Result<String, Str
     if dest_path.file_name().is_none() {
         return Err("Invalid destination path".into());
     }
-    if dest_path.extension().map(|e| e != "zip").unwrap_or(true) {
+    if dest_path
+        .extension()
+        .map(|e| !e.eq_ignore_ascii_case("zip"))
+        .unwrap_or(true)
+    {
         return Err("The export must be a .zip file".into());
     }
 
@@ -44,7 +53,12 @@ pub async fn export_instance_zip(id: String, dest: String) -> Result<String, Str
 
     let output = tokio::task::spawn_blocking(move || {
         let _files_guard = files_guard;
-        export_to_zip(&input, &dest_path)
+        match request {
+            Some(request) => {
+                crate::services::instance_export::export_selected(input, &dest_path, request)
+            }
+            None => export_to_zip(&input, &dest_path),
+        }
     })
     .await
     .map_err(|e| format!("Export task failed: {e}"))?

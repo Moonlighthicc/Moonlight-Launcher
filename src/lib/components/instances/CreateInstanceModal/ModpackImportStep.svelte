@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { onDestroy, untrack } from "svelte";
+	import { onDestroy } from "svelte";
 	import {
-		parseLocalModpack,
 		installMrpack,
 		installCurseForgeModpack,
 		searchModrinth,
@@ -14,85 +13,34 @@
 		isValidInstanceName,
 		sanitizeInstanceName,
 	} from "$lib/utils/instanceName";
-	import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 	let {
-		initialPath = null,
-		name = $bindable(""),
+		packInfo,
+		packPath,
+		onChangeFile,
 		onImported,
 		loading = $bindable(false),
 	}: {
-		initialPath?: string | null;
-		name?: string;
+		packInfo: LocalModpackInfo;
+		packPath: string;
+		onChangeFile: () => void;
 		onImported?: () => void;
 		loading?: boolean;
 	} = $props();
 
-	let packInfo = $state<LocalModpackInfo | null>(null);
-	let parsing = $state(false);
+	let name = $state("");
 	let error = $state<string | null>(null);
-	let packPath = $state<string | null>(null);
 	let disposed = false;
-	let parseGeneration = 0;
 	onDestroy(() => {
 		disposed = true;
-		parseGeneration++;
+	});
+	$effect(() => {
+		const value = packInfo.info.name;
+		name = isValidInstanceName(value) ? value : sanitizeInstanceName(value);
 	});
 
-	async function loadPackInfo(path: string) {
-		if (!path || loading || disposed) return;
-		const generation = ++parseGeneration;
-		parsing = true;
-		error = null;
-		packInfo = null;
-		packPath = null;
-		try {
-			const info = await parseLocalModpack(path);
-			if (disposed || generation !== parseGeneration) return;
-			if (info) {
-				packInfo = info;
-				packPath = path;
-				const packName = info.info.name;
-				if (!name.trim()) {
-					name = isValidInstanceName(packName)
-						? packName
-						: sanitizeInstanceName(packName);
-				}
-			} else {
-				error = t("modpack.readError");
-			}
-		} catch (e) {
-			if (!disposed && generation === parseGeneration) error = String(e);
-		} finally {
-			if (!disposed && generation === parseGeneration) parsing = false;
-		}
-	}
-
-	async function selectPackFile() {
-		if (loading || parsing) return;
-		try {
-			const selected = await openDialog({
-				multiple: false,
-				filters: [{ name: "Modpacks", extensions: ["mrpack", "zip"] }],
-			});
-			if (!disposed && selected) {
-				await loadPackInfo(selected);
-			}
-		} catch (e) {
-			if (!disposed) error = String(e);
-		}
-	}
-
 	async function handleImport() {
-		if (
-			disposed ||
-			loading ||
-			parsing ||
-			!packInfo ||
-			!packPath ||
-			!name.trim()
-		)
-			return;
+		if (disposed || loading || !isValidInstanceName(name)) return;
 		const importPath = packPath;
 		const importName = name.trim();
 		const format = packInfo.format;
@@ -121,7 +69,7 @@
 			if (disposed) return;
 			const onDone = () => {
 				if (disposed) return;
-				reset();
+				loading = false;
 				onImported?.();
 			};
 			const onError = (err: unknown) => {
@@ -153,19 +101,6 @@
 			if (!disposed) loading = false;
 		}
 	}
-
-	function reset() {
-		packInfo = null;
-		parsing = false;
-		loading = false;
-		error = null;
-		packPath = null;
-	}
-
-	$effect(() => {
-		const path = initialPath;
-		if (path) untrack(() => void loadPackInfo(path));
-	});
 </script>
 
 <div class="modpack-import-step">
@@ -173,71 +108,52 @@
 		<div class="step-error">{error}</div>
 	{/if}
 
-	{#if packInfo}
-		<div class="modpack-summary">
-			{#if parsing}
-				<div class="parsing-state">
-					<p>{t("createInstance.parsingPack")}</p>
-				</div>
-			{:else}
-				<div class="import-name-section">
-					<div class="input-group">
-						<span class="input-label">
-							{t("createInstance.nameLabel")}
-						</span>
-						<input
-							type="text"
-							class="text-input"
-							maxlength={MAX_INSTANCE_NAME_LEN}
-							bind:value={name}
-							disabled={loading}
-							onkeydown={(e) =>
-								e.key === "Enter" && handleImport()}
-						/>
-					</div>
-				</div>
-				<PackInfo
-					packInfo={packInfo.info}
-					format={packInfo.format}
-					onChangeFile={selectPackFile}
+	<div class="modpack-summary">
+		<div class="import-name-section">
+			<div class="input-group">
+				<label class="input-label" for="modpack-import-name">
+					{t("createInstance.nameLabel")}
+				</label>
+				<input
+					id="modpack-import-name"
+					type="text"
+					class="text-input"
+					maxlength={MAX_INSTANCE_NAME_LEN}
+					bind:value={name}
+					disabled={loading}
+					onkeydown={(e) => e.key === "Enter" && handleImport()}
 				/>
-			{/if}
-		</div>
-
-		<div class="import-actions">
-			<button
-				type="button"
-				class="btn-primary"
-				onclick={handleImport}
-				disabled={loading || parsing || !packPath || !name.trim()}
-			>
-				{loading
-					? t("createInstance.importingBtn")
-					: t("createInstance.importBtn")}
-			</button>
-		</div>
-	{:else}
-		<div class="import-layout">
-			<div class="import-empty">
-				<p>{t("createInstance.selectFile")}</p>
-				<button
-					type="button"
-					class="btn-primary"
-					onclick={selectPackFile}
-					disabled={parsing}
-				>
-					{t("createInstance.selectMrpackBtn")}
-				</button>
 			</div>
 		</div>
-	{/if}
+		<PackInfo
+			packInfo={packInfo.info}
+			format={packInfo.format}
+			disabled={loading}
+			onChangeFile={() => {
+				if (!loading) onChangeFile();
+			}}
+		/>
+	</div>
+
+	<div class="import-actions">
+		<button
+			type="button"
+			class="btn-primary"
+			onclick={handleImport}
+			disabled={loading || !isValidInstanceName(name)}
+		>
+			{loading
+				? t("createInstance.importingBtn")
+				: t("createInstance.importBtn")}
+		</button>
+	</div>
 </div>
 
 <style>
 	.modpack-import-step {
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
+		gap: 16px;
 	}
 
 	.step-error {
@@ -245,7 +161,7 @@
 		font-size: 0.8rem;
 		background: rgba(var(--color-error-rgb), 0.1);
 		border: 1px solid rgba(var(--color-error-rgb), 0.2);
-		border-radius: 6px;
+		border-radius: 8px;
 		padding: 10px;
 		text-align: center;
 		font-weight: 500;
@@ -254,21 +170,15 @@
 	.modpack-summary {
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
-	}
-
-	.parsing-state {
-		padding: 28px 16px;
-		text-align: center;
-		color: var(--text-secondary);
-		font-size: 0.9rem;
+		gap: 16px;
 	}
 
 	.import-name-section :global(.text-input) {
 		width: 100%;
+		min-height: 36px;
 		padding: 8px 12px;
 		border: 1px solid var(--border);
-		border-radius: var(--border-radius-sm);
+		border-radius: 8px;
 		background: var(--bg-input);
 		color: var(--text-primary);
 		font-size: 0.82rem;
@@ -281,31 +191,16 @@
 		border-color: var(--accent);
 	}
 
-	.import-layout {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		min-height: 220px;
-	}
-
-	.import-empty {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 16px;
-		color: var(--text-secondary);
-		font-size: 0.85rem;
-	}
-
 	.import-actions {
 		display: flex;
 		justify-content: flex-end;
+		border-top: 1px solid var(--border);
+		padding-top: 12px;
 	}
 
 	.btn-primary {
 		padding: 8px 16px;
-		border-radius: var(--border-radius-sm);
+		border-radius: 8px;
 		font-size: 0.8rem;
 		font-weight: 600;
 		font-family: inherit;

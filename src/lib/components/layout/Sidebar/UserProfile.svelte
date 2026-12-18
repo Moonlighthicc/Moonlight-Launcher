@@ -5,12 +5,12 @@
 	import { t } from "$lib/i18n";
 	import AccountSwitchChevron from "./AccountSwitchChevron.svelte";
 	import AccountAvatar from "$lib/components/profiles/AccountAvatar.svelte";
+	import { fitText } from "$lib/utils/fitText";
 	import ProfileName from "./ProfileName.svelte";
 
 	let {
 		username,
 		avatarSvg,
-		isPremium,
 		userTypeLabel,
 		placement = "up",
 		arrowBefore = false,
@@ -18,7 +18,6 @@
 	}: {
 		username: string;
 		avatarSvg: string;
-		isPremium: boolean;
 		userTypeLabel: string;
 		placement?: SwitcherPlacement;
 		arrowBefore?: boolean;
@@ -35,6 +34,7 @@
 	bind:this={rootEl}
 	{onclick}
 	role="button"
+	aria-label={`${username} (${userTypeLabel})`}
 	tabindex="0"
 	onkeydown={(e) => (e.key === "Enter" || e.key === " ") && onclick()}
 	style="cursor: pointer;"
@@ -43,11 +43,10 @@
 		<AccountAvatar {avatarSvg} {username} />
 	</div>
 	<div class="user-info">
-		<ProfileName {username} title={`${username} (${userTypeLabel})`}>
-			{#snippet suffix()}
-				<span class="user-type" class:premium={isPremium}>({userTypeLabel})</span>
-			{/snippet}
-		</ProfileName>
+		<span class="user-name"><ProfileName {username} /></span>
+		<span class="user-type" use:fitText={userTypeLabel}>
+			{userTypeLabel}
+		</span>
 	</div>
 	<button
 		type="button"
@@ -127,6 +126,9 @@
 	}
 
 	.user-info {
+		position: relative;
+		overflow: hidden;
+		line-height: 16px;
 		flex: 1;
 		min-width: 0;
 		font-size: 0.82rem;
@@ -134,15 +136,32 @@
 	}
 
 	.user-type {
-		margin-inline-start: 0.3em;
-		font-size: 0.72rem;
-		font-weight: 500;
-		color: var(--text-secondary);
+		position: absolute;
+		inset: 0;
+		transform: translateY(100%);
+		opacity: 0;
+		color: color-mix(in srgb, var(--accent) 85%, black);
 	}
 
-	.user-type.premium {
-		color: var(--accent);
-		font-weight: 600;
+	.user-name,
+	.user-type {
+		display: block;
+		transition: transform 0.2s ease, opacity 0.2s ease;
+	}
+
+	.user-profile:is(:hover, :focus-visible):not(:has(.user-switch:hover)) .user-name {
+		transform: translateY(-100%);
+		opacity: 0;
+	}
+
+	.user-profile:is(:hover, :focus-visible):not(:has(.user-switch:hover)) .user-type {
+		transform: translateY(0);
+		opacity: 1;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.user-name,
+		.user-type { transition: none; }
 	}
 
 	.user-switch {

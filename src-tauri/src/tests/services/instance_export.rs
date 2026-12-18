@@ -154,6 +154,29 @@ async fn exported_minecraft_jar_and_modpack_round_trip_without_external_paths_or
         .unwrap()
         .unwrap();
     assert_eq!(std::fs::read(client).unwrap(), std::fs::read(jar).unwrap());
+
+    let selected = restored.path().join("selected.zip");
+    let request = ExportRequest {
+        name: "My pack".into(),
+        version_id: "2.0".into(),
+        summary: "Description".into(),
+        author: "Example".into(),
+        selected_paths: vec!["config/pack.json".into()],
+    };
+    export_selected(input, &selected, request).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(selected).unwrap()).unwrap();
+    assert!(zip.by_name(".minecraft/config/pack.json").is_ok());
+    assert!(zip.by_name(".minecraft/mods/owned.jar").is_err());
+    assert!(zip.by_name(".minecraft/extras/nested/pack.txt").is_err());
+    let json: serde_json::Value =
+        serde_json::from_reader(zip.by_name("cubic-manifest.json").unwrap()).unwrap();
+    assert_eq!(json["version_id"], "1.12.2");
+    assert_eq!(json["name"], "My pack");
+    assert_eq!(json["pack_version"], "2.0");
+    assert_eq!(json["summary"], "Description");
+    assert_eq!(json["author"], "Example");
+    assert_eq!(json["modpack"]["files"].as_object().unwrap().len(), 1);
+    assert!(json["modpack"]["identities"].as_object().unwrap().is_empty());
 }
 
 #[test]

@@ -706,6 +706,9 @@ export interface MrpackInfo {
 }
 
 export interface InstanceImportPlan {
+	pack_version?: string | null;
+	author?: string | null;
+	summary?: string | null;
 	format_id: string;
 	format_name: string;
 	original_name: string;
