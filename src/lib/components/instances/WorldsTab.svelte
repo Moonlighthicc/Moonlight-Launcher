@@ -16,7 +16,6 @@
 	import ModalBase from "$lib/components/layout/ModalBase.svelte";
 	import WorldIcon from "$lib/icons/WorldIcon.svelte";
 	import Select from "$lib/components/layout/Select.svelte";
-	import ChevronDownIcon from "$lib/icons/ChevronDownIcon.svelte";
 	import Lupa from "$lib/icons/Lupa.svelte";
 	import CloseIcon from "$lib/icons/CloseIcon.svelte";
 	import ListSkeleton from "$lib/components/ui/ListSkeleton.svelte";
@@ -30,7 +29,6 @@
 	let progress = $state<WorldProgress>({ bytes: 0, files: 0 });
 	let search = $state("");
 	let sort = $state("lastPlayed");
-	let filtersOpen = $state(true);
 	let page = $state(0);
 	let selectedFolder = $state<string | null>(null);
 	let sizes = $state<Record<string, number>>({});
@@ -212,7 +210,7 @@
 	<div class="toolbar">
 		<h2>
 			<WorldIcon size={22} />
-			{t("worlds.title")} <span>{worlds.length}</span>
+			<span>{filtered.length} / {worlds.length}</span>
 		</h2>
 		<div class="actions">
 			<button
@@ -263,31 +261,20 @@
 		</div>
 	{:else if notice}<p class="hint" role="status">{notice}</p>{/if}
 	<div class="filter-panel">
-		<button
-			type="button"
-			class="filter-toggle"
-			class:active={search.trim() !== "" || sort !== "lastPlayed"}
-			aria-expanded={filtersOpen}
-			aria-controls="world-filters"
-			title={t(
-				filtersOpen
-					? "market.filter.hideFilters"
-					: "market.filter.showFilters",
-			)}
-			onclick={() => (filtersOpen = !filtersOpen)}
-		>
-			<span>{t("market.filter.title")}</span>
-			<span class="filter-chevron" class:expanded={filtersOpen}
-				><ChevronDownIcon size={16} /></span
-			>
-		</button>
-		<div id="world-filters" class="filters" hidden={!filtersOpen}>
+		<div class="filters">
 			<div class="search-field">
 				<Lupa width={16} height={16} />
 				<input
 					type="search"
 					bind:value={search}
 					oninput={() => (page = 0)}
+					onkeydown={(event) => {
+						if (event.key === "Escape" && search) {
+							event.preventDefault();
+							search = "";
+							page = 0;
+						}
+					}}
 					placeholder={t("worlds.search")}
 					aria-label={t("worlds.search")}
 				/>
@@ -306,7 +293,7 @@
 			</div>
 			<div class="sort-field" role="group" aria-label={t("worlds.sort")}>
 				<Select
-					bind:value={sort}
+					compact placeholder={t("worlds.sort")} bind:value={sort}
 					options={[
 						{ value: "lastPlayed", label: t("worlds.lastPlayed") },
 						{ value: "name", label: t("worlds.name") },
@@ -587,42 +574,12 @@
 		border-radius: var(--border-radius);
 		background: var(--bg-card);
 	}
-	.filter-toggle {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		width: 100%;
-		padding: 12px 14px;
-		border: none;
-		border-radius: var(--border-radius);
-		background: transparent;
-		color: var(--text-secondary);
-		font-weight: 600;
-		text-align: left;
-		transition:
-			background 0.15s ease,
-			color 0.15s ease;
-	}
-	.filter-toggle.active {
-		color: var(--accent-primary);
-		background: color-mix(in srgb, var(--accent-primary) 8%, transparent);
-	}
-	.filter-chevron {
-		display: flex;
-		transition: transform 0.15s ease;
-	}
-	.filter-chevron.expanded {
-		transform: rotate(180deg);
-	}
 	.filters {
 		flex-wrap: wrap;
 		padding: 12px 14px;
 		border-top: 1px solid var(--border);
 	}
-	.filters[hidden] {
-		display: none;
-	}
+
 	.search-field {
 		display: flex;
 		align-items: center;
@@ -680,8 +637,6 @@
 		outline-offset: 2px;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.filter-toggle,
-		.filter-chevron,
 		.search-field {
 			transition: none;
 		}

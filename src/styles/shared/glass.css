@@ -1,0 +1,230 @@
+:root {
+    --glass-window-bg: color-mix(in srgb, var(--bg-sidebar) 74%, transparent);
+    --glass-window-filter: blur(26px) saturate(155%);
+    --glass-line: color-mix(in srgb, var(--text-primary) 16%, transparent);
+    --glass-tile: color-mix(in srgb, var(--bg-card) 58%, transparent);
+    --glass-rim: inset 0 1px 0 #ffffff24, inset 0 -1px 0 #0002;
+    --glass-shadow: var(--glass-rim), 0 16px 48px #0003;
+}
+
+html .drawer-overlay, html .modal-overlay {
+    background: rgb(5 9 18 / 26%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+html .drawer.drawer, html .modal-overlay .modal,
+#instance-sidebar:is(.floating-sidebar, .grabbed) {
+    background: var(--bg-sidebar);
+    border-color: var(--glass-line);
+    box-shadow: var(--glass-shadow);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+    @media (prefers-reduced-transparency: no-preference) {
+        html:not([data-no-blur]) .game-glass {
+            background: var(--glass-tile);
+            backdrop-filter: var(--glass-window-filter);
+            box-shadow: var(--glass-rim);
+        }
+
+        html:not([data-no-blur]) .sd-popover .sd-popover-toolbar,
+        html:not([data-no-blur]) .sd-body.sd-popover,
+        html:not([data-no-blur]) .drawer.drawer,
+        html:not([data-no-blur]) .modal-overlay .modal {
+            background: var(--glass-window-bg);
+            backdrop-filter: var(--glass-window-filter);
+        }
+    }
+}
+
+#instance-sidebar :is(.sidebar, .sidebar-compact),
+.drawer .qm-root, .drawer .qm-header, .drawer .qm-tabs {
+    background: transparent;
+}
+
+html .modal-overlay .modal { border-radius: 22px; }
+.drawer .qm-header { padding: 20px 18px 14px; }
+.drawer .qm-label, .modal .modal-header .modal-title, .library .library-head h1 {
+    font-weight: 680;
+    letter-spacing: -.025em;
+}
+.drawer .qm-label {
+    padding-inline-start: 10px;
+    border-inline-start: 3px solid var(--accent);
+}
+.drawer .qm-tabs {
+    padding: 4px;
+    margin: 0 12px 8px;
+    border: 1px solid var(--glass-line);
+    background: color-mix(in srgb, var(--bg-input) 46%, transparent);
+    border-radius: 14px;
+    flex-shrink: 0;
+}
+.drawer .qm-tab-btn { border: none; border-radius: 10px; }
+.drawer .qm-tab-btn:hover { background: var(--surface-hover); }
+.drawer .qm-tab-btn.active {
+    background: color-mix(in srgb, var(--accent) 21%, var(--glass-tile));
+    box-shadow: var(--glass-rim), inset 0 0 0 1px var(--surface-active);
+}
+.drawer .settings-card-list > :is(.settings-card, div.cs-root),
+.modal .creation-choices .choice:not(:hover),
+.library .cards .card:not(:hover), .library .toolbar .search {
+    background: var(--glass-tile);
+    border-color: var(--glass-line);
+    box-shadow: var(--glass-rim);
+    border-radius: 15px;
+}
+.library .toolbar .search:focus-within { border-color: var(--accent); }
+.library .toolbar .total {
+    background: var(--surface-selected);
+    color: var(--text-primary);
+    border-radius: 20px;
+}
+.library .library-head .launcher-create, .modal .modal-footer .btn-primary {
+    border-radius: 12px;
+    box-shadow: var(--glass-rim), 0 4px 14px var(--launcher-glow);
+}
+.modal .modpack-browser .pack-card:not(:hover):not(:focus-visible),
+.modal .modpack-browser .search-field,
+.modal .version-selector .loader-unified {
+    background: var(--glass-tile);
+    border-color: var(--glass-line);
+    box-shadow: var(--glass-rim);
+    border-radius: 12px;
+}
+
+
+#instance-sidebar {
+    --rail-opacity: 68%;
+    --rail-glass: color-mix(in srgb, var(--bg-sidebar) var(--rail-opacity), transparent);
+    background: var(--bg-sidebar);
+    box-shadow: inset 0 0 0 1px var(--glass-line), var(--glass-rim);
+}
+#instance-sidebar:is(.floating-sidebar, .grabbed) {
+    --rail-opacity: 52%;
+    border-color: color-mix(in srgb, var(--text-primary) 24%, transparent);
+    border-radius: 22px;
+    box-shadow: inset 0 1px 1px #ffffff42, inset 0 -1px 1px #ffffff14,
+        inset 0 0 12px #ffffff08, 0 9px 28px #0003, 0 2px 6px #0002;
+}
+@supports (backdrop-filter: blur(1px)) {
+    @media (prefers-reduced-transparency: no-preference) and (prefers-reduced-motion: no-preference) {
+        html:not([data-no-blur]) #instance-sidebar,
+        html:not([data-no-blur]) #instance-sidebar:is(.floating-sidebar, .grabbed) {
+            background: var(--rail-glass);
+            backdrop-filter: var(--glass-window-filter);
+        }
+    }
+}
+
+/* Instance sections share the creation dialog and keep their own list geometry. */
+.modal .section-window :is(.worlds, .servers) { gap: 12px; }
+.modal .section-window .toolbar h2 {
+    color: var(--text-secondary);
+    font-size: .88rem;
+    padding: 6px 11px;
+    background: var(--surface-selected);
+    border-radius: 12px;
+}
+.modal .section-window .toolbar h2 span { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.modal .section-window .actions { flex-wrap: wrap; gap: 7px; }
+.modal .section-window .actions button { border-radius: 10px; min-height: 34px; }
+.modal .section-window .servers .actions button:first-child:not(:disabled) {
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
+}
+.modal .section-window .worlds .filter-panel { border: 0; background: transparent; }
+.modal .section-window .worlds .filters { border: 0; padding: 0; }
+.modal .section-window :is(.worlds, .servers) .search-field {
+    box-sizing: border-box;
+    min-height: 42px;
+    border-radius: 12px;
+    box-shadow: var(--glass-rim);
+}
+.modal .section-window :is(.world-row, .server-row, .details, .market-item, .installed-item) {
+    border-radius: 13px;
+}
+.modal .section-window :is(.world-row, .server-row, .details, .market-item, .installed-item):not(.checked, .selected, :hover, :focus-within) {
+    background: var(--glass-tile);
+    border-color: var(--glass-line);
+    box-shadow: var(--glass-rim);
+}
+.modal .section-window :is(.world-row.selected, .server-row.selected, .installed-item.checked) {
+    background: var(--surface-selected);
+    border-color: var(--accent);
+    box-shadow: inset 3px 0 var(--accent);
+}
+.modal .section-window .installed-item .item-actions { gap: 6px; }
+.modal .section-window .installed-item .item-actions .delete { margin-inline-start: 5px; }
+.modal .section-window .market-detail-pane { border-radius: 14px; }
+
+@supports (backdrop-filter: blur(1px)) {
+    @media (prefers-reduced-transparency: no-preference) {
+        /* Keep the modal from becoming the backdrop root for catalog surfaces. */
+        html:not([data-no-blur]) .modal-overlay .modal:has(> .modal-content > .modal-body :is(.market-layout, .modpack-browser, .catalog-panel)) {
+            position: relative;
+            isolation: isolate;
+            background: transparent;
+            backdrop-filter: none;
+        }
+
+        html:not([data-no-blur]) .modal-overlay .modal:has(> .modal-content > .modal-body :is(.market-layout, .modpack-browser, .catalog-panel))::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            border-radius: inherit;
+            background: var(--glass-window-bg);
+            backdrop-filter: var(--glass-window-filter);
+        }
+
+        html:not([data-no-blur]) .modal :is(.market-layout, .modpack-browser) {
+            --glass-tile: color-mix(in srgb, var(--bg-card) 36%, transparent);
+        }
+
+        html:not([data-no-blur]) .modal :is(.market-layout, .modpack-browser) :is(.market-item, .installed-item, .pack-card):not(.checked, .selected, :hover, :focus-visible) {
+            background: var(--glass-tile);
+        }
+
+        html:not([data-no-blur]) :is(
+            .library .cards .card, .library .toolbar .search,
+            .market-layout .market-item, .market-layout .installed-item,
+            .market-layout .browse-controls, .market-layout .search-row,
+            .modpack-browser .pack-card, .modpack-browser .filter-bar,
+            .modpack-browser .search-field
+        ) {
+            backdrop-filter: var(--glass-window-filter);
+        }
+
+        html:not([data-no-blur]) :is(
+            .library .cards .art, .market-layout .search-row,
+            .market-layout .browse-controls, .modpack-browser .filter-bar,
+            .market-layout .market-detail-header, .pack-detail .market-detail-header
+        ) {
+            background: var(--glass-tile);
+        }
+
+        html:not([data-no-blur]) :is(.market-layout .market-detail-pane, .modpack-browser .pack-detail) {
+            background: var(--glass-window-bg);
+            backdrop-filter: var(--glass-window-filter);
+        }
+
+        html:not([data-no-blur]) .catalog-panel .catalog-results {
+            background: var(--glass-tile);
+            backdrop-filter: var(--glass-window-filter);
+        }
+
+        html:not([data-no-blur]) .select-dropdown:has(.version-query),
+        html:not([data-no-blur]) .modal-overlay .modal:has(.fullVersions, .picker .version-scroll) {
+            background: var(--glass-window-bg);
+            backdrop-filter: var(--glass-window-filter);
+        }
+
+        html:not([data-no-blur]) .modal :is(.fullVersions .option-row, .picker .picker-item, .pack-detail .version-row):not(:hover, .selected) {
+            background: var(--glass-tile);
+        }
+    }
+}

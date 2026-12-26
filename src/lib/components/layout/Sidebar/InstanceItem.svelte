@@ -140,6 +140,7 @@
 <div
 	class="instance-item"
 	class:active={selected}
+	aria-current={selected ? "page" : undefined}
 	class:right-dock={rightDock}
 	class:dragging
 	class:has-quick-actions={!appearance.quickActionsDisabled}
@@ -158,7 +159,7 @@
 	aria-describedby={launchArmed ? `sidebar-launch-${instance.uuid}` : undefined}
 >
 	<div class="instance-icon">
-		<InstanceAvatar icon={instance.icon} loader={instance.loader} alt={instance.name} size={24} {selected} />
+		<InstanceAvatar icon={instance.icon} loader={instance.loader} alt={instance.name} size={28} {selected} />
 		{#if launchArmed}<InstanceLaunchHint descriptionId={`sidebar-launch-${instance.uuid}`} />{/if}
 		{#if isRunning}
 			<span
@@ -238,7 +239,7 @@
 			border-color 0.15s ease,
 			box-shadow 0.15s ease;
 		border: 1px solid transparent;
-		background: transparent;
+		background: var(--rail-fill);
 		color: var(--text-primary);
 		width: 100%;
 		text-align: left;
@@ -270,7 +271,7 @@
 		--item-bg: var(--launcher-selected);
 		background: var(--item-bg);
 		border-color: var(--selected-border);
-		box-shadow: inset var(--instance-selection-offset, 3px) 0 var(--accent);
+		box-shadow: var(--rail-marker);
 	}
 
 	.instance-item:not(.dragging):is(:hover, :focus-within) {
@@ -282,8 +283,8 @@
 	.instance-icon {
 		position: relative;
 		flex-shrink: 0;
-		width: 24px;
-		height: 24px;
+		width: 28px;
+		height: 28px;
 		margin-left: var(--instance-icon-inset, 12px);
 		display: flex;
 		align-items: center;

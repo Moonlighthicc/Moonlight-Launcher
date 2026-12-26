@@ -5,8 +5,6 @@
         import { t } from "$lib/i18n";
         import { launcherStore, showError } from "$lib/state/state.svelte";
         import { lazyComponent } from "$lib/utils/lazyComponent.svelte";
-        import { animDuration } from "$lib/utils/animations";
-        import { cubicOut } from "svelte/easing";
         import { isVersionDownloading } from "$lib/state/downloadState.svelte";
         import { clearGameReady, isGameReady, isLaunching } from "$lib/state/gameReadyState.svelte";
         import {
@@ -30,7 +28,7 @@
         import TileSlider from "./TileSlider.svelte";
         import TileSettingsPanel from "./TileSettingsPanel.svelte";
         import ContextMenu, { type ContextMenuItem } from "$lib/components/layout/ContextMenu.svelte";
-        import { hasOpenModal } from "$lib/components/layout/ModalBase.svelte";
+        import ModalBase, { hasOpenModal } from "$lib/components/layout/ModalBase.svelte";
         import { openInstanceDir } from "$lib/api/cubicApi";
         import ChevronGlyph from "$lib/components/ui/ChevronGlyph.svelte";
         import { saveSettings, killInst } from "$lib/api/launcherService";
@@ -67,7 +65,7 @@
         } from "$lib/state/instanceNavState.svelte";
 
         let { selectedInstance, onopenlibrary }: { selectedInstance: InstanceDto; onopenlibrary: () => void } = $props();
-        let tabContentEl: HTMLDivElement | undefined = $state();
+        let activeMarket = $state<{ closeDetails: () => boolean }>();
         const showingDetails = $derived(instanceNav.section === "detalles");
         let tileContextOpen = $state(false);
         let tileContextX = $state(0);
@@ -730,15 +728,6 @@
                 } else if (editing) {
                         event.preventDefault();
                         requestEditExit();
-                } else if (instanceNav.section !== "detalles") {
-                        // Глобальные обработчики вложенных списков должны получить Esc первыми.
-                        const section = instanceNav.section;
-                        const uuid = selectedInstance.uuid;
-                        window.setTimeout(() => {
-                                if (!event.defaultPrevented && !hasOpenModal() && tabContentEl?.isConnected && selectedInstance.uuid === uuid && instanceNav.section === section) {
-                                        instanceNav.section = "detalles";
-                                }
-                        });
                 }
         }
 
@@ -973,12 +962,8 @@
                 {/each}
         {/if}
 
-        <div
-                class="tab-content"
-                style:--section-duration={`${animDuration(220)}ms`}
-                bind:this={tabContentEl}
-        >
-                        <div class="details-section" class:inactive={!showingDetails} inert={!showingDetails}>
+        <div class="tab-content">
+                        <div class="details-section" inert={!showingDetails}>
                                 {#if tileLayout.enabled}
                                         <div class="tile-viewport" bind:clientWidth={viewportWidth} bind:clientHeight={viewportHeight}>
                                         <div
@@ -1054,7 +1039,7 @@
                                                                 : "center"}
                                                         <button
                                                                 type="button"
-                                                                class="tile"
+                                                                class="tile game-glass"
                                                                 class:right={!plainStyle && right}
                                                                 class:plain={plainStyle}
                                                                 class:editing
@@ -1435,16 +1420,18 @@
                         </div>
                         {#each showingDetails ? [] : [instanceNav.section] as section (section)}
                         {@const marketContentType = getMarketContentType(section)}
-                        <div
-                                class="subview-section"
-                                class:gallery={section === "screenshots"}
-                                transition:fly={{ y: 8, duration: animDuration(220), easing: cubicOut }}
-                        >
-                                <div class="subview-body">
+                        <ModalBase open={true} width="1140px" scrollBody focusOnOpen
+                                title={tileLabel(section as TileId)}
+                                onescape={() => activeMarket?.closeDetails() ?? false}
+                                onclose={() => (instanceNav.section = "detalles")}>
+                                {#snippet headerActions()}
+                                        <span class="section-instance">{selectedInstance.name} · {selectedInstance.version}</span>
+                                {/snippet}
+                                <div class="section-window" class:fixed-content={!!marketContentType || section === "screenshots"}>
                                 {#if marketContentType}
                                         {#key `${selectedInstance.uuid}:${marketContentType}`}
                                                 {#if Market}
-                                                        <Market
+                                                        <Market bind:this={activeMarket}
                                                                 instance={selectedInstance}
                                                                 contentType={marketContentType}
                                                         />
@@ -1497,7 +1484,7 @@
                                         {/if}
                                 {/if}
                                 </div>
-                        </div>
+                        </ModalBase>
                         {/each}
         </div>
 </div>
@@ -1567,41 +1554,26 @@
                 position: relative;
         }
 
-        .details-section,
-        .subview-section {
-                position: absolute;
-                inset: 0;
-        }
-
-        /* Keep the board measurable while a subview is open. */
-        .details-section {
-                transition: opacity var(--section-duration) ease, visibility var(--section-duration);
-        }
-
-        .details-section.inactive {
-                opacity: 0;
-                visibility: hidden;
-        }
-
-        .subview-section {
-                z-index: 1;
-                padding: 24px;
-                overflow-y: auto;
-                scrollbar-gutter: stable;
-        }
-
-        .subview-section.gallery {
-                display: flex;
-                flex-direction: column;
+        .details-section { position: absolute; inset: 0; }
+        .section-instance {
+                max-width: 46vw;
                 overflow: hidden;
-                scrollbar-gutter: auto;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                color: var(--text-secondary);
+                font-size: .82rem;
         }
-        .gallery .subview-body {
+        .section-window { position: relative; min-width: 0; }
+        .section-window.fixed-content {
                 display: flex;
-                flex: 1;
+                height: min(720px, 73vh);
                 min-height: 0;
+                overflow: hidden;
         }
-
+        :global(.modal.scroll-body .modal-body:has(> .section-window.fixed-content)) {
+                overflow: hidden;
+                padding: 0;
+        }
 
         .fallback-panel {
                 flex: 1;
@@ -2430,9 +2402,6 @@
                         left: 16px;
                         bottom: 64px;
                 }
-                .subview-section {
-                        padding: 16px;
-                }
                 .nav-card {
                         bottom: 16px;
                         left: 16px;
@@ -2454,9 +2423,6 @@
                 .tile-settings-pop {
                         left: 12px;
                         bottom: 60px;
-                }
-                .subview-section {
-                        padding: 12px;
                 }
                 .nav-card {
                         bottom: 12px;

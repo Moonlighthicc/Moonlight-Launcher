@@ -4,14 +4,11 @@
 	import { showErrorParsed } from "$lib/state/state.svelte";
 	import type {
 		createMarketState,
-		LocalStatusFilter,
 	} from "$lib/state/marketState.svelte";
 	import type { ContentType } from "$lib/types/market";
 	import { t } from "$lib/i18n";
 	import Icon from "$lib/icons/Icon.svelte";
 	import MarketViewSwitch from "./MarketViewSwitch.svelte";
-	import type { ModOwnership } from "$lib/utils/modpackMods";
-	const ownershipOptions: ModOwnership[] = ["own", "pack", "all"];
 
 	let {
 		market,
@@ -36,13 +33,7 @@
 	);
 	const report = $derived(market.localOperationReport);
 	const updateReport = $derived(market.modUpdateReport);
-	const statusOptions = $derived<
-		{ value: LocalStatusFilter; label: string }[]
-	>([
-		{ value: "all", label: t("market.manage.allStates") },
-		{ value: "enabled", label: t("market.manage.enabled") },
-		{ value: "disabled", label: t("market.manage.disabled") },
-	]);
+
 
 	onDestroy(() => {
 		disposed = true;
@@ -109,58 +100,14 @@
 			>
 				<Icon name="ui:download" size={15} />{t(
 					"market.modVersions.updateAll",
-				)}
+				)} ({market.updatableModCount})
 			</button>
 		{/if}
-		<button
-			type="button"
-			disabled={market.localOperationBusy || market.loading}
-			onclick={market.refresh}
-			><Icon name="ui:refresh" size={15} />{t(
-				"market.manage.refresh",
-			)}</button
-		>
 		<div class="view-options">
 			<MarketViewSwitch {view} onChange={onViewChange} />
 		</div>
 	</div>
 	<div class="selection-tools">
-		{#if contentType === "mods"}
-			{#if market.hasModpack}
-				<div
-					class="segmented-control"
-					role="group"
-					aria-label={t("modpack.ownership")}
-				>
-					{#each ownershipOptions as ownership (ownership)}
-						<button
-							type="button"
-							disabled={market.localOperationBusy}
-							aria-pressed={market.filters.localOwnership ===
-								ownership}
-							onclick={() => market.setLocalOwnership(ownership)}
-							>{t(`modpack.${ownership}`)}</button
-						>
-					{/each}
-				</div>
-			{/if}
-			<div
-				class="status-filter segmented-control"
-				role="group"
-				aria-label={t("market.manage.status")}
-			>
-				{#each statusOptions as option (option.value)}
-					<button
-						type="button"
-						aria-pressed={market.filters.localStatus ===
-							option.value}
-						disabled={market.localOperationBusy}
-						onclick={() => market.setLocalStatus(option.value)}
-						>{option.label}</button
-					>
-				{/each}
-			</div>
-		{/if}
 		<button
 			type="button"
 			disabled={busy || market.loading || !market.items.length}
@@ -169,6 +116,7 @@
 				"market.manage.selectAll",
 			)}</button
 		>
+		{#if market.checkedFiles.size}
 		<button
 			type="button"
 			disabled={busy || !market.checkedFiles.size}
@@ -177,6 +125,7 @@
 				"market.manage.clearSelection",
 			)}</button
 		>
+		{/if}
 		<span class="counts" class:has-selection={market.checkedFiles.size > 0}
 			>{t("market.manage.counts", {
 				total: market.localCount,
@@ -399,7 +348,6 @@
 	.tools,
 	.selection-tools,
 	.batch-tools,
-	.segmented-control,
 	.operation-status {
 		display: flex;
 		align-items: center;
@@ -408,13 +356,6 @@
 	}
 	.view-options {
 		margin-left: auto;
-	}
-	.segmented-control {
-		gap: 2px;
-		padding: 2px;
-		border: 1px solid var(--border);
-		border-radius: var(--border-radius);
-		background: var(--surface-subtle);
 	}
 	button {
 		appearance: none;
@@ -456,21 +397,6 @@
 		background: var(--accent-hover);
 		border-color: var(--accent-hover);
 	}
-	.segmented-control button {
-		background: transparent;
-		border-color: transparent;
-		color: var(--text-secondary);
-		min-height: 28px;
-		padding: 5px 10px;
-		font-size: 0.75rem;
-		white-space: nowrap;
-	}
-	button[aria-pressed="true"] {
-		border-color: var(--border-hover);
-		background: var(--surface-selected);
-		color: var(--text-primary);
-		box-shadow: var(--shadow-sm);
-	}
 	button:disabled {
 		opacity: 0.5;
 		cursor: default;
@@ -479,10 +405,6 @@
 	summary:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
-	}
-	.status-filter {
-		max-width: 100%;
-		box-sizing: border-box;
 	}
 	.counts {
 		color: var(--text-secondary);
@@ -655,4 +577,8 @@
 			flex: 1 1 auto;
 		}
 	}
+	.installed-toolbar { padding-block: 6px 10px; background: transparent; gap: 7px; }
+	.tools, .selection-tools { gap: 6px; }
+	.batch-tools { background: var(--surface-selected); padding: 8px; border-radius: 12px; }
+	.batch-tools .danger { margin-inline-start: auto; }
 </style>

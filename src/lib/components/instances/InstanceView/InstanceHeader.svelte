@@ -70,7 +70,6 @@
         let processIds = $state<string[]>([]);
         let launchButtonHeight = $state(36);
         let fullHeaderHeight = $state(0);
-        const compact = $derived(activeSection !== "detalles");
         let processMenuOpen = $state(false);
         const processDropUp = $derived(dock === "bottom");
         let processAnchor: HTMLButtonElement | undefined = $state();
@@ -236,7 +235,7 @@
 
 <svelte:window onpointerdown={onProcessWindowPointerDown} onkeydown={onProcessWindowKeydown} onresize={() => { if (processMenuOpen) positionProcessMenu(); }} />
 
-{#snippet launchButton(compact: boolean)}
+{#snippet launchButton()}
         <div class="launch-control">
                 <button
                         type="button"
@@ -267,7 +266,7 @@
                         {/if}
                 </button>
                 {#if processIds.length > 0}
-                        <button type="button" class="process-toggle" class:up={processDropUp} aria-label={t("instanceView.runningWindows", { count: processIds.length })} title={t("instanceView.runningWindows", { count: processIds.length })} aria-haspopup="dialog" aria-expanded={processMenuOpen && compact === (activeSection !== "detalles")} onclick={toggleProcessMenu}>
+                        <button type="button" class="process-toggle" class:up={processDropUp} aria-label={t("instanceView.runningWindows", { count: processIds.length })} title={t("instanceView.runningWindows", { count: processIds.length })} aria-haspopup="dialog" aria-expanded={processMenuOpen} onclick={toggleProcessMenu}>
                                 <span class="process-count" aria-hidden="true">{processIds.length > 99 ? "99+" : processIds.length}</span>
                                 <span class="process-chevron"><Icon name="ui:chevron-down" size={13} /></span>
                         </button>
@@ -312,23 +311,21 @@
 
 <header
         class="instance-header"
-        class:compact
         class:dock-bottom={dock === "bottom"}
         class:mirrored={mirrored}
         style:--header-motion={`${animDuration(220)}ms`}
 >
-        <div class="header-bg" aria-hidden="true">
+        <div class="header-bg game-glass" aria-hidden="true">
                 {#if instance.cover_image}
                         {#key instance.cover_image}
                                 <img src={getPreviewIconSrc(instance.cover_image)} alt="" decoding="async" onerror={(event) => event.currentTarget.setAttribute("hidden", "")} />
                         {/key}
                 {/if}
         </div>
-        <div class="header-body" style:height={compact ? "60px" : fullHeaderHeight ? `${fullHeaderHeight}px` : undefined}>
+        <div class="header-body" style:height={fullHeaderHeight ? `${fullHeaderHeight}px` : undefined}>
                 <div
                         class="header-content"
-                        class:visible={!compact}
-                        inert={compact}
+                        inert={activeSection !== "detalles"}
                         bind:clientHeight={fullHeaderHeight}
                 >
                         <button type="button" class="back-library" onclick={onopenlibrary}>
@@ -443,7 +440,7 @@
                                         </span>
                                 </div>
                                 <div class="launch-area" class:dock-controls={dock === "bottom"}>
-                                        {@render launchButton(false)}
+                                        {@render launchButton()}
                                         {#if dock === "bottom"}{@render folderActions()}{/if}
                                 </div>
                         </div>
@@ -474,29 +471,6 @@
                                                 >
                                         </div>
                                 {/if}
-                        </div>
-                </div>
-                <div
-                        class="compact-content"
-                        class:visible={compact}
-                        inert={!compact}
-                >
-                        <button
-                                type="button"
-                                class="back-btn"
-                                aria-label={t("instanceView.tabs.details")}
-                                onclick={() => (activeSection = "detalles")}
-                        >
-                                <Icon name={mirrored ? "ui:chevron-right" : "ui:chevron-left"} size={18} />
-                        </button>
-                        <InstanceAvatar icon={instance.icon} loader={instance.loader} size={28} selected />
-                        <div class="compact-title-area">
-                                <span class="compact-title">{instance.name}</span>
-                                <span class="compact-version">{instance.version}</span>
-                        </div>
-                        <div class="compact-spacer"></div>
-                        <div class="launch-area">
-                                {@render launchButton(true)}
                         </div>
                 </div>
         </div>
@@ -541,17 +515,17 @@
                 mask-image: linear-gradient(90deg, transparent 15%, black);
                 transition: opacity var(--header-motion) ease;
         }
-        .compact .header-bg img { opacity: 0; }
+
         .mirrored .header-bg img { mask-image: linear-gradient(270deg, transparent 15%, black); }
         :global(html[data-no-background-image]) .header-bg img { display: none; }
         .instance-header.dock-bottom { margin-block: 4px 8px; }
         .dock-bottom .header-body { align-content: end; }
-        .dock-bottom .compact-content { inset: auto 0 0; }
+
         /* Акцентное свечение следует за положением панели: сторона старта сверху,
            а для нижней панели — снизу. */
         .instance-header { --glow-x: 85%; --glow-y: -20%; }
         .instance-header.mirrored { --glow-x: 15%; --header-direction: -1; }
-        .mirrored :is(.header-content, .compact-content) { direction: rtl; }
+        .mirrored .header-content { direction: rtl; }
         .mirrored .path-text { direction: ltr; text-align: right; }
         .instance-header.dock-bottom { --glow-y: 120%; }
 
@@ -569,11 +543,7 @@
                 opacity: 1;
                 transform: translateX(0);
         }
-        .header-content:not(.visible) {
-                opacity: 0;
-                transform: translateX(calc(-8px * var(--header-direction, 1)));
-                pointer-events: none;
-        }
+
 
         .title-row {
                 display: flex;
@@ -968,59 +938,6 @@
                 opacity: 1;
         }
 
-        .compact-content {
-                position: absolute;
-                inset: 0 0 auto;
-                height: 60px;
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                padding: 8px 14px;
-                transition:
-                        transform var(--header-motion) ease,
-                        opacity var(--header-motion) ease;
-                opacity: 1;
-                transform: translateX(0);
-        }
-        .compact-content:not(.visible) {
-                opacity: 0;
-                transform: translateX(calc(8px * var(--header-direction, 1)));
-                pointer-events: none;
-        }
-
-        /* Subview controls follow the same reading order as the full header. */
-        .back-btn {
-                width: 32px;
-                height: 32px;
-                flex-shrink: 0;
-                display: grid;
-                place-items: center;
-                padding: 0;
-                border: 1px solid var(--border);
-                border-radius: var(--border-radius-sm);
-                background: transparent;
-                color: var(--text-tertiary);
-                font-family: inherit;
-                cursor: pointer;
-                transition:
-                        color 0.15s,
-                        border-color 0.15s,
-                        background 0.15s;
-        }
-        .back-btn:hover {
-                color: var(--text-primary);
-                border-color: var(--border-hover);
-                background: var(--surface-hover);
-        }
-        .back-btn:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
-        }
-        .compact-spacer {
-                flex: 1 1 auto;
-                min-width: 8px;
-        }
-
         /* Основная шапка — вертикальная: заголовок, версия/лоадер,
            кнопки папок и сведения об игре идут отдельными строками. */
         .instance-header .title-row {
@@ -1041,7 +958,7 @@
         .dock-controls .actions-row { justify-content: center; }
         .instance-header .extension-row { display: flex; align-items: center; gap: 10px; }
         .instance-header .details-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-        .instance-header.compact .launch-area { align-self: center; }
+
 
         /* Нижняя панель: та же компактная плотность, что и у верхней. */
         .instance-header.dock-bottom .header-content {
@@ -1108,8 +1025,8 @@
                 .instance-header .title-row { flex-wrap: wrap; gap: 8px; }
                 .title-left :global(.instance-icon) { width: 42px; }
                 .header-content .extension-row { flex-wrap: wrap; gap: 8px; }
-                .compact-content { padding: 6px 9px; gap: 6px; }
-                .compact-spacer { min-width: 0; }
+
+
                 .action-btn:hover .action-label { max-width: 0; margin-inline-start: 0; opacity: 0; }
                 .path-text {
                         max-width: 160px;

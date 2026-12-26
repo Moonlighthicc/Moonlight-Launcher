@@ -13,7 +13,7 @@
 
 	function capture(image: HTMLImageElement) {
 		frozenSource = null;
-		if (isAssetIcon(shown) || !image.naturalWidth || !image.naturalHeight) return;
+		if (!canvas || !image.isConnected || isAssetIcon(shown) || !image.naturalWidth || !image.naturalHeight) return;
 		const scale = Math.min(1, 256 / Math.max(image.naturalWidth, image.naturalHeight));
 		canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
 		canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));

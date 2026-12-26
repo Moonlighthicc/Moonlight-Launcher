@@ -19,6 +19,85 @@
 	--border-hover: var(--launcher-hover-border);
 }
 
+/* Shared by docked, compact and floating navigation. */
+#instance-sidebar {
+    --rail-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    --rail-marker: inset 3px 0 var(--accent);
+}
+
+#instance-sidebar .dock-right { --rail-marker: inset -3px 0 var(--accent); }
+#instance-sidebar .dock-top { --rail-marker: inset 0 3px var(--accent); }
+#instance-sidebar .dock-bottom { --rail-marker: inset 0 -3px var(--accent); }
+
+#instance-sidebar :is(.user-profile, .sc-user) {
+    border-color: transparent;
+    border-radius: var(--launcher-control-radius);
+    background: var(--rail-fill);
+}
+
+#instance-sidebar :is(.user-profile, .sc-user):is(:hover, :focus-visible, :has(:focus-visible)) {
+    background: var(--launcher-item-hover);
+}
+
+/* One control style for library, creation, versions, queue and settings. */
+#instance-sidebar :is(.rail-settings, .library-actions button, .sd-header) {
+    box-sizing: border-box;
+    background: var(--rail-fill);
+    border: 1px solid transparent;
+    border-radius: var(--launcher-control-radius);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: .78rem;
+    font-weight: 600;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+
+#instance-sidebar :is(.rail-settings, .library-actions button, .sd-header):is(:hover, :focus-visible) {
+    background: var(--launcher-item-hover);
+    border-color: var(--launcher-hover-border);
+}
+
+#instance-sidebar .sidebar:not(.horizontal) :is(.rail-settings, .library-actions button, .sd-header) {
+    height: 36px;
+    padding: 0 9px;
+    gap: 9px;
+}
+
+#instance-sidebar .sidebar:not(.horizontal) .sd-root { border-bottom: none; }
+#instance-sidebar .sd-header-left { gap: 9px; }
+#instance-sidebar .sd-label {
+    font: inherit;
+    color: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#instance-sidebar .sidebar-compact :is(.rail-settings, .library-actions button, .sd-header) {
+    width: var(--cell, 32px);
+    height: var(--cell, 32px);
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+}
+
+#instance-sidebar .sidebar-compact:not(.horizontal) .sc-tools :is(.rail-settings, .library-actions button, .sd-header) {
+    width: 100%;
+}
+
+#instance-sidebar .sidebar.horizontal .library-actions button { height: calc(36px * var(--ctl, 1)); }
+
+#instance-sidebar :is(.library-actions button[aria-current], .library-actions button[aria-expanded="true"], .rail-settings[aria-expanded="true"], .sd-header[aria-expanded="true"], .instance-item.active, .sc-instance-item.active, .sc-user.active, .user-slot.active .user-profile) {
+    background: var(--launcher-selected);
+    border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+    box-shadow: var(--rail-marker);
+    color: var(--text-primary);
+}
+
+#instance-sidebar :is(button, [role="button"]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
 .library-nav {
 	display: flex;
 	align-items: center;
@@ -27,9 +106,9 @@
 	min-width: 0;
 	min-height: 36px;
 	padding: 5px 9px;
-	border: 1px solid color-mix(in srgb, var(--text-secondary) 38%, var(--border));
+	border: 1px solid transparent;
 	border-radius: var(--launcher-control-radius);
-	background: var(--launcher-surface);
+	background: var(--rail-fill);
 	color: var(--text-secondary);
 	font: inherit;
 	font-size: .83rem;

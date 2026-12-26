@@ -40,7 +40,6 @@
 		},
 		{ sel: "[data-tutorial='instance-list']", key: "slide3" },
 		{ sel: "[data-tutorial='create-instance']", key: "slide4" },
-		{ sel: "[data-tutorial='download-versions']", key: "slide5" },
 		{ sel: "[data-tutorial='settings']", key: "slide6" },
 		{
 			sel: "[data-tutorial='settings-tabs']",

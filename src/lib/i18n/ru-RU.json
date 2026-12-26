@@ -786,6 +786,8 @@
       "offline": "Оффлайн",
       "authinject": "Authinject"
     },
+    "searchAccounts": "Поиск аккаунта",
+    "noAccountsFound": "Аккаунты не найдены",
     "switchAccount": "Быстрая смена аккаунта",
     "accountSetup": {
       "subtitle": "Выберите способ входа.",
@@ -1583,6 +1585,10 @@
     }
   },
   "versionDownloader": {
+    "versionTypes": "Типы версий",
+    "stableVersions": "Стабильные версии",
+    "snapshots": "Снапшоты",
+    "oldVersions": "Старые версии",
     "onlyInstalled": "Только установленные",
     "deleteVersion": "Удалить версию",
     "deleteConfirm": "Удалить {version} из лаунчера? Экземплярам, которым нужна эта версия, может потребоваться скачать её заново.",

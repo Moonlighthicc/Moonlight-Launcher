@@ -177,13 +177,13 @@
 		gap: 5px;
 		max-width: 100%;
 		padding: 2px 6px;
-		margin: -2px -6px -2px 0;
+		margin: 0;
 		border: 1px solid transparent;
 		border-radius: var(--border-radius-sm);
-		background: transparent;
+		background: var(--rail-fill);
 		color: var(--text-secondary);
 		font: inherit;
-		font-size: 0.62rem;
+		font-size: 0.72rem;
 		font-weight: 600;
 		letter-spacing: 0.4px;
 		text-transform: none;

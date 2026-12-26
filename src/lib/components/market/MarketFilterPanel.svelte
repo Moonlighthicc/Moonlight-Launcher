@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { t } from "$lib/i18n";
 	import Icon from "$lib/icons/Icon.svelte";
+	import SortMenu from "$lib/components/ui/SortMenu.svelte";
+	import type { ModOwnership } from "$lib/utils/modpackMods";
+	import type { LocalStatusFilter } from "$lib/state/marketState.svelte";
 	import Select from "$lib/components/layout/Select.svelte";
 	import type {
 		MarketFilters,
@@ -11,6 +14,9 @@
 	import type { MarketSource, ContentType } from "$lib/types/market";
 
 	interface Props {
+		hasModpack: boolean;
+		onStatusChange: (status: LocalStatusFilter) => void;
+		onOwnershipChange: (ownership: ModOwnership) => void;
 		filters: MarketFilters;
 		contentType: ContentType;
 		onSourceChange: (source: MarketSource) => void;
@@ -29,6 +35,7 @@
 	}
 
 	let {
+		hasModpack, onStatusChange, onOwnershipChange,
 		filters,
 		contentType,
 		onSourceChange,
@@ -44,6 +51,8 @@
 		onOpenFolder,
 	}: Props = $props();
 
+	let expanded = $state(false);
+	const ownershipOptions = ["own", "pack", "all"] as const;
 	let searchInput: HTMLInputElement;
 	const isModContent = $derived(contentType === "mods");
 	const isLocal = $derived(filters.source === "local");
@@ -98,7 +107,7 @@
 		isLocal
 			? filters.localSource !== "all" ||
 					filters.localSort !== "name-asc" ||
-					filters.localStatus !== "all"
+					filters.localStatus !== "all" || (hasModpack && filters.localOwnership !== "own")
 			: filters.category !== null || filters.sort !== "auto",
 	);
 
@@ -132,20 +141,6 @@
 <svelte:window onkeydown={handleShortcut} />
 
 <div class="market-filter-panel">
-	<div class="search-heading">
-		<h2>
-			<Icon name="instance:grid" size={18} />{t(
-				isLocal ? "market.manage.title" : "market.browse.title",
-			)}
-		</h2>
-		<div
-			class="compatibility"
-			aria-label={t("market.browse.compatibility")}
-		>
-			<span>Minecraft {filters.gameVersion}</span>
-			{#if isModContent}<span>{filters.loader}</span>{/if}
-		</div>
-	</div>
 	<form
 		class="search-row"
 		role="search"
@@ -219,7 +214,27 @@
 			</svg>
 		</button>
 	</form>
-	<div class="browse-controls">
+	<div class="search-heading">
+		<h2>
+			<Icon name="instance:grid" size={18} />{t(
+				isLocal ? "market.manage.title" : "market.browse.title",
+			)}
+		</h2>
+		<div
+			class="compatibility"
+			aria-label={t("market.browse.compatibility")}
+		>
+			<span>Minecraft {filters.gameVersion}</span>
+			{#if isModContent}<span>{filters.loader}</span>{/if}
+		</div>
+		<button type="button" class="filter-toggle" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+			<Icon name="nav:sliders" size={15} />{t("market.filter.title")}
+		</button>
+		<SortMenu disabled={!active} value={isLocal ? filters.localSort : filters.sort}
+			options={isLocal ? localSortOptions : sortOptions}
+			onchange={(value) => isLocal ? onLocalSortChange(value as LocalSort) : onSortChange(value as MarketSort)} />
+	</div>
+	<div class="browse-controls" class:expanded>
 		<div
 			class="source-tabs"
 			role="group"
@@ -230,7 +245,7 @@
 					type="button"
 					class:active={filters.source === source.value}
 					aria-pressed={filters.source === source.value}
-					onclick={() => onSourceChange(source.value)}
+					onclick={() => { onSourceChange(source.value); expanded = false; }}
 				>
 					<Icon
 						name={source.value === "local"
@@ -254,28 +269,23 @@
 			{/if}
 		</div>
 		<div class="filters">
-			<div class="filter-select">
-				{#if isLocal}
-					<Select
-						compact
-						disabled={!active}
-						label={t("market.filter.sortBy")}
-						value={filters.localSort}
-						options={localSortOptions}
-						onchange={(value) =>
-							onLocalSortChange(value as LocalSort)}
-					/>
-				{:else}
-					<Select
-						compact
-						disabled={!active}
-						label={t("market.filter.sortBy")}
-						value={filters.sort}
-						options={sortOptions}
-						onchange={(value) => onSortChange(value as MarketSort)}
-					/>
+			{#if isLocal && isModContent}
+				{#if hasModpack}
+					<div class="filter-select">
+						<Select compact disabled={!active} label={t("modpack.ownership")} value={filters.localOwnership}
+							options={ownershipOptions.map(value => ({ value, label: t(`modpack.${value}`) }))}
+							onchange={(value) => onOwnershipChange(value as ModOwnership)} />
+					</div>
 				{/if}
-			</div>
+				<div class="filter-select">
+					<Select compact disabled={!active} label={t("market.manage.status")} value={filters.localStatus}
+						options={[
+							{ value: "all", label: t("market.manage.allStates") },
+							{ value: "enabled", label: t("market.manage.enabled") },
+							{ value: "disabled", label: t("market.manage.disabled") },
+						]} onchange={(value) => onStatusChange(value as LocalStatusFilter)} />
+				</div>
+			{/if}
 			{#if isLocal}
 				<div class="filter-select">
 					<Select
@@ -512,5 +522,49 @@
 			flex: 1 1 150px;
 			max-width: none;
 		}
+	}
+	.market-filter-panel { padding-block: 4px 6px; gap: 8px; background: transparent; border: 0; }
+	.search-row { border-radius: 13px; box-shadow: var(--glass-rim); }
+	.search-heading { gap: 8px; justify-content: flex-start; }
+	.search-heading :global(.sort-menu) { margin-inline-start: auto; }
+	.filter-toggle { display: none; }
+	.browse-controls {
+		position: absolute;
+		inset: 4px auto 4px 0;
+		width: 212px;
+		box-sizing: border-box;
+		padding: 12px;
+		background: var(--glass-tile);
+		box-shadow: var(--glass-rim);
+		border: 1px solid var(--glass-line);
+		border-radius: 16px;
+		flex-flow: column nowrap;
+		align-items: stretch;
+		justify-content: flex-start;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.browse-controls .source-tabs, .browse-controls .filters {
+		flex: none;
+		align-self: stretch;
+		align-items: stretch;
+		justify-content: flex-start;
+		flex-flow: column nowrap;
+	}
+	.browse-controls .filter-select { flex: none; max-width: none; }
+	.source-tabs button { border-radius: 10px; min-height: 36px; }
+	.source-tabs button.active { box-shadow: inset 3px 0 var(--accent); }
+	.source-tabs button.folder-link { margin: 4px 0; justify-content: space-between; }
+	@container market (max-width: 819px) {
+		.search-heading h2 { display: none; }
+		.filter-toggle { display: inline-flex; gap: 6px; align-items: center; padding: 8px; background: var(--surface-input); color: var(--text-primary); border: 1px solid var(--border); border-radius: 9px; }
+		.filter-toggle[aria-expanded="true"] { border-color: var(--accent); }
+		.browse-controls { position: static; width: auto; padding: 5px; max-height: 30vh; gap: 6px; }
+		.browse-controls:not(.expanded) .filters { display: none; }
+		.source-tabs button { font-size: .75rem; min-height: 30px; padding: 5px 8px; }
+		.source-tabs button.folder-link { margin-inline-start: auto; }
+		.browse-controls .source-tabs, .browse-controls .filters { flex-flow: row wrap; gap: 6px; }
+		.browse-controls .filter-select { flex: 1 1 144px; }
+		.source-tabs button.folder-link { margin-block: 0; }
 	}
 </style>

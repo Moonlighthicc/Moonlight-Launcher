@@ -9,7 +9,6 @@
 	import MarketViewSwitch from "./MarketViewSwitch.svelte";
 	import VirtualList from "$lib/components/layout/VirtualList.svelte";
 	import { t } from "$lib/i18n";
-	import { hasOpenModal } from "$lib/components/layout/ModalBase.svelte";
 
 	interface Props {
 		items: MarketProject[];
@@ -67,7 +66,7 @@
 		reducedMotion.current ? 0 : animDuration(200),
 	);
 
-	function requestClose() {
+	export function requestClose() {
 		if (selectedId && !closingDetail) closingDetail = true;
 	}
 
@@ -101,25 +100,7 @@
 		};
 	}
 
-	function handleDetailKey(event: KeyboardEvent) {
-		if (
-			!selectedId ||
-			event.defaultPrevented ||
-			event.key !== "Escape" ||
-			hasOpenModal()
-		)
-			return;
-		if (
-			event.target instanceof Element &&
-			event.target.closest('[role="dialog"], dialog')
-		)
-			return;
-		event.preventDefault();
-		if (!event.repeat) requestClose();
-	}
 </script>
-
-<svelte:window onkeydown={handleDetailKey} />
 
 <div
 	class="market-layout"
@@ -264,9 +245,11 @@
 		height: 100%;
 		min-height: 0;
 		overflow: hidden;
-		background: var(--bg-main);
+		background: transparent;
 	}
 	.market-catalog {
+		position: relative;
+		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
 		height: 100%;
@@ -400,4 +383,8 @@
 			padding-inline: var(--market-page-padding-compact);
 		}
 	}
+	@container market (min-width: 820px) {
+		.market-catalog { padding-left: 216px; --market-page-padding: 14px; }
+	}
+	.results-bar { min-height: 36px; }
 </style>

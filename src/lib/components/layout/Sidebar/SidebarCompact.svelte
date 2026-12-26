@@ -21,11 +21,9 @@
         import { InstanceActivation } from "$lib/utils/instanceActivation.svelte";
         import InstanceLaunchHint from "$lib/components/instances/InstanceLaunchHint.svelte";
         import { flip } from "svelte/animate";
-        import { fly } from "svelte/transition";
-        import { animDuration } from "$lib/utils/animations";
-        import { sidebarFlyoutAnchor, sidebarPopover } from "$lib/utils/popoverPlacement";
         import type { Component, Snippet } from "svelte";
         import InstanceAvatar from "$lib/components/instances/InstanceAvatar.svelte";
+        import LibraryActions from "./LibraryActions.svelte";
         import Icon from "$lib/icons/Icon.svelte";
         import AccountSwitchChevron from "./AccountSwitchChevron.svelte";
         import AccountAvatar from "$lib/components/profiles/AccountAvatar.svelte";
@@ -52,10 +50,11 @@
                 onopenlibrary: () => void;
                 oninstancemenu: (event: MouseEvent) => void;
                 onopencreateinstance?: () => void;
-                onopenversiondownloader?: () => void;
                 onselectinstance?: () => void;
                 /** Vista de cuentas abierta: elegir una instancia solo cierra esa vista, sin deseleccionarla. */
                 profileOpen?: boolean;
+                settingsOpen?: boolean;
+                createOpen?: boolean;
                 /** Borde al que está acoplada la barra. */
                 dock?: SidebarDock;
                 /** Половина верхнего/нижнего края: end использует зеркальный порядок. */
@@ -74,9 +73,10 @@
                 onopenlibrary,
                 oninstancemenu,
                 onopencreateinstance,
-                onopenversiondownloader,
                 onselectinstance,
                 profileOpen = false,
+                settingsOpen = false,
+                createOpen = false,
                 dock = "left",
                 align = "start",
                 sidebarLock,
@@ -253,62 +253,9 @@
                 // Не раскрывать очередь автоматически после возврата из compact-режима.
                 downloadQueueUi.lastActiveCount = activeDownloads;
         });
-        let plusMenuOpen = $state(false);
-        let plusButtonEl: HTMLButtonElement | undefined = $state();
-        let plusMenuEl = $state<HTMLDivElement>();
         const queuePopoverSide = $derived(horizontal ? "none" : dock === "right" ? "left" : "right");
         const queuePopoverUp = $derived(dock === "bottom");
         const queuePopoverRight = $derived(horizontal && align === "end");
-
-        function positionPlusMenu(node: HTMLElement) {
-                const viewport = { width: window.innerWidth, height: window.innerHeight };
-                const maxHeight = Math.max(0, viewport.height - 16);
-                if (!plusButtonEl) return { x: 0, y: 0 };
-                const anchor = sidebarFlyoutAnchor(plusButtonEl);
-                const position = sidebarPopover(anchor, viewport,
-                        { width: node.offsetWidth, height: Math.min(node.scrollHeight + 2, maxHeight), maxHeight },
-                        { side: queuePopoverSide, up: queuePopoverUp, alignRight: queuePopoverRight });
-                node.style.left = `${position.left}px`;
-                node.style.top = position.top === undefined ? "" : `${position.top}px`;
-                node.style.bottom = position.bottom === undefined ? "" : `${position.bottom}px`;
-                node.style.maxHeight = `${position.maxHeight}px`;
-                return { x: position.x, y: position.y };
-        }
-
-        function plusMenuFly(node: HTMLElement) {
-                const offset = positionPlusMenu(node);
-                return fly(node, { ...offset, duration: animDuration(150) });
-        }
-
-        function portalPlusMenu(node: HTMLElement) {
-                document.body.appendChild(node);
-                return { destroy: () => node.remove() };
-        }
-
-        $effect(() => {
-                const panel = plusMenuEl;
-                const anchor = plusButtonEl;
-                if (!plusMenuOpen || !panel || !anchor) return;
-                const update = () => { positionPlusMenu(panel); };
-                update();
-                const observer = new ResizeObserver(update);
-                observer.observe(panel);
-                observer.observe(anchor);
-                window.addEventListener("resize", update);
-                window.addEventListener("scroll", update, true);
-                return () => {
-                        observer.disconnect();
-                        window.removeEventListener("resize", update);
-                        window.removeEventListener("scroll", update, true);
-                };
-        });
-
-        function closePlusMenuOutside(event: PointerEvent) {
-                const target = event.target as Node;
-                if (plusButtonEl?.contains(target)) return;
-                if (plusMenuEl?.contains(target)) return;
-                plusMenuOpen = false;
-        }
 
         interface TooltipProps {
                 open?: boolean;
@@ -425,8 +372,8 @@
                         class:dragging={drag.active && drag.uuid === instance.uuid}
                         onpointerdown={(e) => drag.start(e, instance)}
                         ondragstart={(e) => e.preventDefault()}
-                        class:active={selectedInstance?.uuid ===
-                                instance.uuid}
+                        class:active={!profileOpen && selectedInstance?.uuid === instance.uuid}
+                        aria-current={!profileOpen && selectedInstance?.uuid === instance.uuid ? "page" : undefined}
                         data-instance-uuid={instance.uuid}
                         onmouseenter={(e) => !drag.active && showTooltip(e, instance)}
                         onmouseleave={hideTooltip}
@@ -436,7 +383,7 @@
                         onclick={(event) => activation.activate(event, instance, () => selectInstance(instance))}
                 >
                         <InstanceAvatar icon={instance.icon} loader={instance.loader} alt={instance.name}
-                                selected={selectedInstance?.uuid === instance.uuid} />
+                                selected={!profileOpen && selectedInstance?.uuid === instance.uuid} />
                         {#if activation.armed === instance.uuid}<InstanceLaunchHint descriptionId={`compact-launch-${instance.uuid}`} />{/if}
                         {#if instance.status === "started"}
                                 <span
@@ -456,10 +403,11 @@
 
 {/snippet}
 
-<svelte:window onresize={fitBar} onpointerdown={closePlusMenuOutside} onkeydown={(e) => { if (e.key === "Escape") plusMenuOpen = false; }} />
+<svelte:window onresize={fitBar} />
 
 <aside
         class="sidebar-compact dock-{dock}"
+        class:floating={floatingScale !== undefined}
         class:horizontal
         class:mirrored={align === "end"}
         class:panel-draggable={!!onpaneldrag}
@@ -484,17 +432,14 @@
                         <span class="sc-pin-zone"><Icon name="ui:pin" size={16} /></span>
                 {:else}
                         <div class="library-nav-anchor">
-                                <button type="button" class="library-nav" aria-current={!selectedInstance && !profileOpen ? "page" : undefined}
-                                        title={t("library.title")} aria-label={t("library.title")} onclick={onopenlibrary}
-                                        onkeydown={onpanelmovekey}
-                                        aria-keyshortcuts={onpanelmovekey ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined}>
-                                        <Icon name="instance:grid" size={18} />
-                                </button>
-                                {@render sidebarLock?.()}
+                                {#if floatingScale === undefined}{@render sidebarLock?.()}{/if}
                         </div>
                 {/if}
         </div>
 
+        {#if floatingScale !== undefined && !drag.active}
+                {@render sidebarLock?.()}
+        {/if}
         <div class="sc-content">
                 <div
                         class="sc-instance-list"
@@ -550,19 +495,9 @@
                 </div>
         </div>
 
-        <div class="sc-tools">
-                <button
-                        bind:this={plusButtonEl}
-                        type="button"
-                        class="sc-tool-btn sc-create"
-                        class:open={plusMenuOpen}
-                        onclick={() => (plusMenuOpen = !plusMenuOpen)}
-                        aria-label={t("sidebar.tools")}
-                        aria-expanded={plusMenuOpen}
-                        title={t("sidebar.tools")}
-                >
-                        <span class="sc-plus-glyph" aria-hidden="true">+</span>
-                </button>
+        <div class="sc-sections">
+        <div class="sc-tools" data-tutorial="tools-group">
+                <LibraryActions {createOpen} compact {horizontal} reversed={align === "end"} {onopencreateinstance} {onopenlibrary} current={!selectedInstance && !profileOpen} />
                 <DownloadQueue
                         popover={true}
                         popoverUp={queuePopoverUp}
@@ -571,35 +506,13 @@
                         dismissOnOutsideClick={true}
                         compactProgress={true}
                 />
-                <button
-                        type="button"
-                        class="sc-tool-btn"
-                        onclick={onopenquickmenu}
-                        data-tutorial="settings"
-                        title={t("sidebar.settings")}
-                >
-                        <Icon name="nav:settings" size={16} />
-                </button>
+                                <button type="button" class="rail-settings" aria-expanded={settingsOpen} data-tutorial="settings"
+                                        title={t("sidebar.settings")} aria-label={t("sidebar.settings")} onclick={onopenquickmenu}
+                                        onkeydown={onpanelmovekey}
+                                        aria-keyshortcuts={onpanelmovekey ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined}>
+                                        <Icon name="nav:settings" size={18} />
+                                </button>
         </div>
-
-        {#if plusMenuOpen}
-                <div
-                        class="sc-plus-menu"
-                        bind:this={plusMenuEl}
-                        use:portalPlusMenu
-                        transition:plusMenuFly
-                        role="menu"
-                >
-                        <button type="button" role="menuitem" class="sc-create-entry" onclick={() => { plusMenuOpen = false; onopencreateinstance?.(); }}>
-                                <Icon name="nav:create" size={15} />
-                                <span>{t("sidebar.createInstance")}</span>
-                        </button>
-                        <button type="button" role="menuitem" onclick={() => { plusMenuOpen = false; onopenversiondownloader?.(); }}>
-                                <Icon name="ui:download" size={15} />
-                                <span>{t("sidebar.downloadVersions")}</span>
-                        </button>
-                </div>
-        {/if}
 
         <div
                 class="sc-user"
@@ -643,6 +556,8 @@
                         <span class="sc-name-main"><ProfileName {username} /></span>
                         <span class="sc-name-type" use:fitText={{ text: providerLabel, minSize: 1 }}>{providerLabel}</span>
                 </div>
+        </div>
+
         </div>
 
         {#if userEl}
@@ -721,12 +636,13 @@
            Разделители стоят с той же стороны относительно соседнего блока списка, что и в
            обычном режиме: в зеркальном порядке список справа, поэтому бордеры зеркалятся. */
         .sidebar-compact.mirrored.horizontal .sc-tools {
-                flex-direction: row-reverse;
+                direction: rtl;
                 border-left: none;
                 border-right: 1px solid var(--border);
         }
 
         .sidebar-compact.mirrored.horizontal .sc-header {
+                flex-direction: row-reverse;
                 border-right: none;
                 border-left: 1px solid var(--border);
                 /* В зеркальном горизонтальном режиме разделитель находится слева
@@ -735,16 +651,8 @@
                 padding: 0 0 0 12px;
         }
 
-        /* Кнопки инструментов масштабируются вместе с --ctl, когда панель не вмещается. */
-        .horizontal .sc-tool-btn {
-                width: calc(32px * var(--ctl, 1));
-                height: calc(32px * var(--ctl, 1));
-        }
+        .mirrored.horizontal .sc-tools :global(.sd-root) { direction: ltr; }
 
-        /* Инверсия: кнопки инструментов идут снизу вверх, как и весь блок. */
-        .sidebar-compact.mirrored:not(.horizontal) .sc-tools {
-                flex-direction: column-reverse;
-        }
 
         .sc-instance-item.dragging {
                 opacity: 0.35;
@@ -792,12 +700,14 @@
                 transition: transform 0.16s cubic-bezier(0.2, 0.7, 0.3, 1);
         }
 
+        .mirrored:not(.horizontal) .sc-header { flex-direction: column-reverse; }
         .sc-header {
                 display: flex;
+                flex: none;
                 flex-direction: column;
                 align-items: center;
-                gap: 10px;
-                padding: 0 0 10px;
+                gap: 5px;
+                padding: 0 0 6px;
                 margin-bottom: 6px;
                 border-bottom: 1px solid var(--border);
                 width: 100%;
@@ -807,12 +717,11 @@
                 touch-action: none;
         }
 
-        .sc-header .library-nav :global(.icon-svg), .sc-pin-zone :global(.icon-svg) {
+        .sc-pin-zone :global(.icon-svg) {
                 color: var(--text-secondary);
         }
 
         .library-nav-anchor { position: relative; --sidebar-lock-top: -10px; }
-        .sc-header .library-nav { min-width: 34px; padding: 4px; }
 
         .sc-content {
                 flex: 1;
@@ -898,7 +807,7 @@
         .sc-instance-item.active {
                 background: var(--launcher-selected);
                 border-color: var(--selected-border);
-                box-shadow: inset 3px 0 var(--accent);
+                box-shadow: var(--rail-marker);
         }
 
         .dock-right .sc-instance-item.active { box-shadow: inset -3px 0 var(--accent); }
@@ -946,31 +855,24 @@
         }
 
         .sc-tools {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: 6px;
+                --cell: calc(clamp(20px, (var(--sidebar-size, 64px) - 14px) / 2, 44px) * var(--ctl, 1));
+                display: grid;
+                flex: none;
+                grid-template-columns: repeat(2, var(--cell));
+                grid-template-rows: repeat(2, var(--cell));
+                gap: 4px;
                 padding: 8px 0;
-                margin: 0 8px;
                 border-top: 1px solid var(--border);
         }
 
-        .sc-tools :global(.sd-root.popover) {
-                width: 32px;
-                flex: 0 0 32px;
-                border: 0;
-                position: relative;
+        .sc-tools :global(.library-actions) { display: contents; }
+        .sc-tools :global(.sd-root.popover) { position: relative; border: 0; }
+        .sc-tools :global(.sd-header) { justify-content: center; overflow: visible; }
+        .sc-tools :global(.icon-svg), .sc-tools :global(svg) {
+                width: calc(var(--cell) * .56) !important;
+                height: calc(var(--cell) * .56) !important;
         }
-        .sc-tools :global(.sd-header) {
-                width: 32px;
-                height: 32px;
-                min-height: 32px;
-                padding: 0;
-                justify-content: center;
-                border: 1px solid var(--border);
-                border-radius: var(--border-radius-sm);
-                overflow: visible;
-        }
+
         .sc-tools :global(.sd-header-left) {
                 flex: 0 0 auto;
                 justify-content: center;
@@ -989,39 +891,6 @@
                 border: 2px solid var(--bg-sidebar);
                 font-size: 0.6rem;
         }
-        .sc-tool-btn {
-                width: 32px;
-                height: 32px;
-                background: transparent;
-                border: 1px solid var(--border);
-                color: var(--text-secondary);
-                border-radius: var(--border-radius-sm);
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
-                transition:
-                        background 0.15s ease,
-                        color 0.15s ease;
-        }
-
-        .sc-tool-btn:is(:hover, :focus-visible) {
-                background: var(--launcher-item-hover);
-                color: var(--text-primary);
-        }
-
-        .sc-tool-btn.sc-create {
-                background: var(--accent);
-                color: var(--accent-text);
-        }
-
-        .sc-tool-btn.sc-create:is(:hover, .open) {
-                background: var(--accent-hover);
-                border-color: var(--launcher-hover-border);
-                box-shadow: 0 0 0 1px var(--launcher-hover-border);
-        }
-
         .sc-download-btn {
                 position: relative;
         }
@@ -1070,51 +939,6 @@
                 }
         }
 
-        .sc-plus-menu {
-                position: fixed;
-                z-index: 1000;
-                box-sizing: border-box;
-                width: min(190px, calc(100vw - 16px));
-                overflow-y: auto;
-                padding: 5px;
-                display: flex;
-                flex-direction: column;
-                gap: 3px;
-                border: 1px solid var(--border);
-                border-radius: var(--border-radius-sm);
-                background: var(--bg-sidebar);
-                box-shadow: var(--shadow-md, 0 8px 24px rgba(0,0,0,.28));
-        }
-
-        .sc-plus-menu button {
-                display: flex;
-                align-items: center;
-                gap: 9px;
-                width: 100%;
-                min-height: 38px;
-                padding: 7px 9px;
-                border: 0;
-                border-radius: var(--border-radius-sm);
-                background: transparent;
-                color: var(--text-primary);
-                text-align: left;
-                cursor: pointer;
-                font: inherit;
-                font-size: 0.76rem;
-        }
-        .sc-plus-menu .sc-create-entry { background: var(--launcher-selected); }
-
-        .sc-plus-menu button:is(:hover, :focus-visible) {
-                background: var(--launcher-item-hover);
-                box-shadow: inset 0 0 0 1px var(--launcher-hover-border);
-        }
-        .sc-plus-glyph {
-                display: block;
-                font-size: 25px;
-                line-height: 1;
-                font-weight: 400;
-                transform: translateY(-1px);
-        }
         .sc-user {
                 position: relative;
                 isolation: isolate;
@@ -1262,7 +1086,7 @@
                 width: 100%;
                 height: 100%;
                 flex-direction: row;
-                padding: 0 14px;
+                padding: 0 5px;
                 gap: 10px;
                 border-right: none;
         }
@@ -1301,10 +1125,6 @@
         }
 
         /* Theme-neutral fade toward the adjacent action/download controls. */
-        .sidebar-compact:not(.horizontal):not(.mirrored) .sc-instance-list { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%); }
-        .sidebar-compact:not(.horizontal).mirrored .sc-instance-list { -webkit-mask-image: linear-gradient(to top, #000 0%, #000 88%, transparent 100%); mask-image: linear-gradient(to top, #000 0%, #000 88%, transparent 100%); }
-        .sidebar-compact.horizontal:not(.mirrored) .sc-instance-list { -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%); mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%); }
-        .sidebar-compact.horizontal.mirrored .sc-instance-list { -webkit-mask-image: linear-gradient(to left, #000 0%, #000 90%, transparent 100%); mask-image: linear-gradient(to left, #000 0%, #000 90%, transparent 100%); }
 
         .sc-hlist {
                 display: flex;
@@ -1375,8 +1195,7 @@
         }
 
         .horizontal .sc-tools {
-                flex-direction: row;
-                gap: calc(6px * var(--ctl, 1));
+                align-content: center;
                 padding: 0 calc(10px * var(--ctl, 1));
                 margin: 0;
                 border-top: none;
@@ -1449,4 +1268,83 @@
                 white-space: nowrap;
         }
 
+
+        .library-nav-anchor { display: grid; place-items: center; width: 100%; min-height: 18px; }
+        .horizontal .library-nav-anchor { align-items: center; justify-content: center; }
+        .rail-settings { display: flex; align-items: center; justify-content: center; height: 36px; width: 100%; cursor: pointer; }
+
+        .sidebar-compact:not(.horizontal) { padding-top: 4px; }
+        .sidebar-compact:not(.horizontal) .sc-header:not(.pin-target) {
+                padding: 0;
+                margin: 0;
+                border: 0;
+                flex: none;
+        }
+        .sidebar-compact:not(.horizontal) .library-nav-anchor {
+                position: relative;
+                min-height: 3px;
+                --sidebar-lock-top: -4px;
+        }
+        .sidebar-compact.mirrored:not(.horizontal) .sc-header:not(.pin-target) { border: 0; padding: 0; margin: 0; }
+        .sidebar-compact.mirrored:not(.horizontal) .library-nav-anchor:has(:global(.sidebar-lock)) { min-height: 24px; }
+        
+        .sidebar-compact:not(.horizontal) .library-nav-anchor:has(:global(.sidebar-lock)) {
+                min-height: 21px;
+        }
+        .sidebar-compact:not(.horizontal) :global(.sidebar-lock) { right: 0; }
+        .horizontal .sc-sections { display: contents; }
+        .sidebar-compact:not(.horizontal) .sc-sections {
+                width: calc(100% - 10px);
+                margin-block: 4px 8px;
+                background: var(--rail-fill);
+                border-radius: var(--launcher-radius);
+                display: flex;
+                flex-direction: column;
+        }
+        .mirrored:not(.horizontal) .sc-sections { flex-direction: column-reverse; }
+        .sidebar-compact:not(.horizontal) .sc-tools {
+                --cell: clamp(24px, calc((var(--sidebar-size, 64px) - 26px) / 2), 36px);
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: repeat(3, var(--cell));
+                padding: 6px;
+                border: none;
+        }
+        .sidebar-compact:not(.horizontal):not(.floating) .sc-tools :global(.sd-root),
+        .sidebar-compact:not(.horizontal):not(.floating) .rail-settings { grid-column: 1 / -1; }
+        .mirrored:not(.horizontal):not(.floating) .rail-settings { grid-row: 1; }
+        .mirrored:not(.horizontal):not(.floating) .sc-tools :global(.sd-root) { grid-row: 2; }
+        
+        .horizontal .sc-header:not(.pin-target) { display: none; }
+        .horizontal .sc-header:not(.pin-target):has(:global(.sidebar-lock)) {
+                display: flex;
+                border: 0;
+                padding: 0;
+                width: 18px;
+                min-width: 18px;
+                flex: none;
+                margin-inline-end: -8px;
+        }
+        .horizontal.mirrored .sc-header:not(.pin-target) { margin-inline: -8px 0; }
+        .horizontal .library-nav-anchor :global(.sidebar-lock) { right: -5px; }
+        .dock-left :global(.library-actions button:last-child) { order: -1; }
+        .sidebar-compact.floating { position: relative; }
+        .sidebar-compact.floating .sc-header:not(.pin-target) { display: none; }
+        .sidebar-compact.floating > :global(.sidebar-lock) {
+                top: 0;
+                right: 2px;
+                width: 22px;
+                height: 22px;
+        }
+        .floating.horizontal:not(.mirrored) > :global(.sidebar-lock) { left: 2px; right: auto; }
+        .floating:not(.horizontal).dock-right > :global(.sidebar-lock) { left: 2px; right: auto; }
+        .floating:not(.horizontal).mirrored > :global(.sidebar-lock) { top: auto; bottom: 0; }
+        .sidebar-compact.floating.horizontal .sc-instance-list { padding-inline: 1px; }
+        .sidebar-compact.floating:not(.horizontal) .sc-instance-list { padding-block: 0; }
+        .sidebar-compact.floating:not(.horizontal) .sc-tools {
+                grid-template-rows: repeat(2, var(--cell));
+                align-items: center;
+        }
+        .floating:not(.horizontal) .rail-settings { height: 100%; }
+        .floating.mirrored:not(.horizontal) .sc-tools :global(.sd-root),
+        .floating.mirrored:not(.horizontal) .rail-settings { grid-row: 1; }
 </style>

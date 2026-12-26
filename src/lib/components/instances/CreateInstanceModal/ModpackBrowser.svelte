@@ -3,6 +3,7 @@
 	import Icon from "$lib/icons/Icon.svelte";
 	import Loading from "$lib/icons/Loading.svelte";
 	import { animDuration } from "$lib/utils/animations";
+	import SortMenu from "$lib/components/ui/SortMenu.svelte";
 	import Select from "$lib/components/layout/Select.svelte";
 	import ModpackDetails from "./ModpackDetails.svelte";
 	import PackLoaderBadge from "./PackLoaderBadge.svelte";
@@ -36,6 +37,7 @@
 	}
 
 	let {
+		sources,
 		query = $bindable(""),
 		items = [],
 		totalHits = 0,
@@ -73,6 +75,7 @@
 		onDismissInstall,
 		detailExtra,
 	}: {
+		sources: Snippet;
 		query?: string;
 		items?: ModpackItem[];
 		totalHits?: number;
@@ -127,6 +130,7 @@
 		if (searchTimer) clearTimeout(searchTimer);
 		searchTimer = null;
 		lastSearched = query;
+		if (resultsPanel) resultsPanel.scrollTop = 0;
 		onSearch?.();
 	}
 
@@ -161,11 +165,30 @@
 		if (spinTimer) clearTimeout(spinTimer);
 	});
 
+	let filtersOpen = $state(false);
+	const hasFilters = $derived(!!(filters.loader || filters.gameVersion || filters.category || filters.sort !== "downloads"));
+	let resultsPanel = $state<HTMLDivElement>();
+
+	function resetFilters() {
+		filters = { sort: "downloads", loader: null, category: null, gameVersion: null };
+		handleFilterChange();
+	}
+
 	function handleFilterChange() {
+		if (resultsPanel) resultsPanel.scrollTop = 0;
+		if (searchTimer) clearTimeout(searchTimer);
+		lastSearched = query;
 		onFilterChange?.();
 	}
 
+	const sortModes = $derived([
+		{ value: "relevance", label: t("createInstance.sortRelevance") },
+		{ value: "downloads", label: t("createInstance.sortDownloads") },
+		{ value: "newest", label: t("createInstance.sortNewest") },
+	] as const);
+
 	function setSort(sort: ModpackSort) {
+		if (filters.sort === sort) return;
 		filters.sort = sort;
 		handleFilterChange();
 	}
@@ -198,16 +221,20 @@
 	});
 </script>
 
-<div class="modpack-browser" style:--detail-duration={`${detailDuration}ms`}>
+<div class="modpack-browser" class:pack-catalog={!selectedItem} style:--detail-duration={`${detailDuration}ms`}>
 	{#if !selectedItem}
 		<div class="search-bar">
+			<button class="filter-toggle btn-secondary" class:active={filtersOpen} type="button" aria-expanded={filtersOpen}
+				onclick={() => (filtersOpen = !filtersOpen)}>{t("market.filter.title")}{hasFilters ? " •" : ""}</button>
 			<div class="search-field">
+				<span class="magnifier" aria-hidden="true"><Icon name="ui:search" size={19} /></span>
 				<input
 					bind:this={searchInput}
 					type="text"
 					class="search-input"
 					bind:value={query}
 					placeholder={searchPlaceholder}
+					aria-label={searchPlaceholder}
 					autocomplete="off"
 					spellcheck="false"
 					onkeydown={(e) => {
@@ -258,40 +285,27 @@
 			</button>
 		</div>
 
-		<div class="filter-bar">
-			<div class="filter-group">
-				<span class="filter-label"
-					>{t("createInstance.filterSortLabel")}</span
-				>
-				<div class="filter-chips">
-					<button
-						type="button"
-						class="filter-chip"
-						class:active={filters.sort === "relevance"}
-						onclick={() => setSort("relevance")}
-					>
-						{t("createInstance.sortRelevance")}
-					</button>
-					<button
-						type="button"
-						class="filter-chip"
-						class:active={filters.sort === "downloads"}
-						onclick={() => setSort("downloads")}
-					>
-						{t("createInstance.sortDownloads")}
-					</button>
-					<button
-						type="button"
-						class="filter-chip"
-						class:active={filters.sort === "newest"}
-						onclick={() => setSort("newest")}
-					>
-						{t("createInstance.sortNewest")}
-					</button>
-				</div>
-			</div>
-
+		<div class="pack-options">
+			<span role="status">{searching ? emptySearchingText : t("market.browse.results", { count: totalHits || items.length })}</span>
+			<SortMenu value={filters.sort} options={[...sortModes]} onchange={(value) => setSort(value as ModpackSort)} />
+		</div>
+		<div class="filter-bar" class:expanded={filtersOpen}>
+			{@render sources()}
 			<div class="filter-selects">
+				<Select
+					searchable expandable={false}
+					value={filters.gameVersion ?? ""}
+					options={[
+						{
+							value: "",
+							label: t("createInstance.filterAllVersions"),
+						},
+						...gameVersionOptions,
+					]}
+					placeholder={t("createInstance.filterVersionLabel")}
+					label={t("createInstance.filterVersionLabel")}
+					onchange={(value) => setGameVersion(value || null)}
+				/>
 				<Select
 					value={filters.loader ?? ""}
 					options={[
@@ -317,20 +331,11 @@
 					label={t("createInstance.filterCategoryLabel")}
 					onchange={(value) => setCategory(value || null)}
 				/>
-				<Select
-					value={filters.gameVersion ?? ""}
-					options={[
-						{
-							value: "",
-							label: t("createInstance.filterAllVersions"),
-						},
-						...gameVersionOptions,
-					]}
-					placeholder={t("createInstance.filterVersionLabel")}
-					label={t("createInstance.filterVersionLabel")}
-					onchange={(value) => setGameVersion(value || null)}
-				/>
+
 			</div>
+			{#if hasFilters}
+				<button type="button" class="reset-filters" onclick={resetFilters}>{t("market.browse.clearFilters")}</button>
+			{/if}
 		</div>
 	{/if}
 
@@ -357,14 +362,22 @@
 			{/key}
 		</div>
 	{:else}
-		<div class="results-panel">
+		<div class="results-panel" bind:this={resultsPanel} aria-busy={searching}>
 			{#if searching && items.length === 0}
 				<div class="empty-state">
 					<Loading />
 					<span>{emptySearchingText}</span>
 				</div>
 			{:else if items.length === 0 && !(hasMore && manualPagination)}
-				<div class="empty-state">{emptyNoResultsText}</div>
+				<div class="empty-state" role="status">
+					<Icon name="ui:search" size={28} />
+					{emptyNoResultsText}
+					{#if hasFilters}
+						<button type="button" class="btn-secondary" onclick={resetFilters}>{t("market.browse.clearFilters")}</button>
+					{:else if query}
+						<button type="button" class="btn-secondary" onclick={clearQuery}>{t("createInstance.clearSearch")}</button>
+					{/if}
+				</div>
 			{:else}
 				<div class="results-grid">
 					{#each items as item (item.id)}
@@ -442,7 +455,7 @@
 	}
 
 	.search-bar {
-		--search-h: 38px;
+		--search-h: 46px;
 		display: flex;
 		gap: 8px;
 		align-items: stretch;
@@ -460,16 +473,27 @@
 		min-width: 0;
 		height: var(--search-h);
 		box-sizing: border-box;
-		padding: 0 34px 0 12px;
+		padding: 0 38px 0 44px;
 		border: 1px solid var(--border);
-		border-radius: var(--border-radius-sm);
-		background: var(--bg-input);
+		border-radius: 12px;
+		background: transparent;
 		color: var(--text-primary);
-		font-size: 0.82rem;
+		font-size: .94rem;
 		outline: none;
 	}
 
+	.magnifier {
+		position: absolute;
+		left: 15px;
+		top: 50%;
+		transform: translateY(-50%);
+		display: flex;
+		color: var(--text-secondary);
+		pointer-events: none;
+	}
+	.search-field:focus-within .magnifier { color: var(--accent); }
 	.search-input:focus {
+		box-shadow: 0 0 0 3px var(--launcher-glow);
 		border-color: var(--accent);
 	}
 
@@ -537,70 +561,65 @@
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
-		padding: 8px;
-		background: var(--bg-card);
-		border: 1px solid var(--border);
-		border-radius: var(--border-radius-sm);
+		padding: 12px;
+		background: var(--glass-tile);
+		border: 1px solid var(--glass-line);
+		border-radius: 16px;
 	}
 
-	.filter-group {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.filter-label {
-		font-size: 0.65rem;
-		font-weight: 700;
-		color: var(--text-secondary);
-		text-transform: uppercase;
-		letter-spacing: 0.8px;
-	}
-
-	.filter-chips {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-
-	.filter-chip {
-		padding: 4px 11px;
-		background: var(--surface-card);
-		border: 1px solid var(--border);
-		border-radius: 20px;
-		color: var(--text-secondary);
-		font-size: 0.7rem;
-		font-weight: 600;
+	.reset-filters {
+		margin-inline-start: auto;
+		border: 0;
+		background: transparent;
 		cursor: pointer;
-		transition: all 0.15s ease;
-		font-family: inherit;
-		text-transform: capitalize;
-	}
-
-	.filter-chip:hover {
-		background: var(--surface-hover);
 		color: var(--text-primary);
-		border-color: var(--text-tertiary);
+		font-size: .76rem;
+		padding: 6px;
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
+	.reset-filters:hover { color: var(--accent); }
 
-	.filter-chip.active {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: var(--accent-text);
-		box-shadow: var(--shadow-sm);
-	}
-
-	.filter-selects {
+	.filter-selects { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; }
+	.filter-selects :global(.select-trigger) { min-width: 0; padding: 8px 10px; }
+	.filter-selects :global(.custom-select-container) { min-width: 0; gap: 4px; }
+	.modpack-browser.pack-catalog {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
-		gap: 8px;
+		grid-template-columns: 220px minmax(0, 1fr);
+		grid-template-rows: auto auto minmax(0, 1fr);
+		min-height: 0;
 	}
-
+	.filter-bar { grid-column: 1; grid-row: 1 / 4; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+	.search-bar, .results-panel { grid-column: 2; min-width: 0; }
+	.search-bar { grid-row: 1; }
+	.pack-options {
+		grid-column: 2;
+		grid-row: 2;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		color: var(--text-secondary);
+		font-size: .78rem;
+	}
+	.pack-options span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+	.results-panel { grid-row: 3; }
+	.filter-toggle { display: none; }
+	.filter-toggle.active { background: var(--surface-selected); border-color: var(--accent); }
+	@media (max-width: 760px), (max-height: 665px) {
+		.modpack-browser.pack-catalog { grid-template-columns: minmax(0, 1fr); }
+		.search-bar, .results-panel, .filter-bar, .pack-options { grid-column: 1; }
+		.filter-toggle { display: block; }
+		.filter-bar { display: none; grid-row: 3; }
+		.filter-bar.expanded { display: flex; }
+		.filter-bar.expanded ~ .results-panel { display: none; }
+		.filter-selects { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+	}
 	.results-panel {
 		flex: 1;
 		overflow-y: auto;
 		min-height: 0;
-		max-height: 440px;
+		overscroll-behavior: contain;
 	}
 
 	.empty-state {
@@ -615,15 +634,18 @@
 	}
 
 	.results-grid {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+		gap: 10px;
+		padding: 3px;
 	}
 
 	.pack-card {
 		display: flex;
-		gap: 10px;
-		padding: 10px;
+		gap: 12px;
+		padding: 14px;
+		min-width: 0;
+		box-sizing: border-box;
 		border: 1px solid var(--border);
 		border-radius: var(--border-radius-sm);
 		background: transparent;
@@ -636,13 +658,15 @@
 			border-color 0.15s ease;
 	}
 
-	.pack-card:hover {
+	.pack-card:is(:hover, :focus-visible) {
+		border-color: var(--launcher-hover-border);
+		border-radius: 12px;
 		background: var(--surface-hover);
 	}
 
 	.pack-icon-wrap {
-		width: 48px;
-		height: 48px;
+		width: 60px;
+		height: 60px;
 		border-radius: var(--border-radius-sm);
 		overflow: hidden;
 		flex-shrink: 0;
@@ -664,7 +688,7 @@
 	}
 
 	.pack-title {
-		font-size: 0.82rem;
+		font-size: .94rem;
 		font-weight: 600;
 		white-space: nowrap;
 		overflow: hidden;
@@ -672,7 +696,8 @@
 	}
 
 	.pack-desc {
-		font-size: 0.72rem;
+		font-size: .8rem;
+		line-height: 1.45;
 		color: var(--text-secondary);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
@@ -682,8 +707,11 @@
 	}
 
 	.pack-meta {
-		font-size: 0.65rem;
-		color: var(--text-tertiary);
+		margin-top: auto;
+		padding-top: 6px;
+		flex-wrap: wrap;
+		font-size: .72rem;
+		color: var(--text-secondary);
 	}
 
 	.load-sentinel {

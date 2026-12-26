@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onDestroy, tick, untrack, type Snippet } from "svelte";
-	import { slide } from "svelte/transition";
+	import "../../market/market-detail.css";
+	import ToggleSwitch from "../../ui/ToggleSwitch.svelte";
+	import Select from "../../layout/Select.svelte";
+	import ModalBase from "$lib/components/layout/ModalBase.svelte";
 	import { t } from "$lib/i18n";
 	import { openUrl } from "$lib/api/cubicApi";
 	import { launcherStore } from "$lib/state/state.svelte";
@@ -9,6 +12,7 @@
 	import GalleryViewer from "$lib/components/ui/GalleryViewer.svelte";
 	import ScrollToTopButton from "$lib/components/ui/ScrollToTopButton.svelte";
 	import ModpackProperties from "./ModpackProperties.svelte";
+	import VersionBadges from "./VersionBadges.svelte";
 	import PackLoaderBadge from "./PackLoaderBadge.svelte";
 	import { PACK_VERSION_PAGE_SIZE, PackVersionPager } from "$lib/utils/packVersionPager.svelte";
 	import Icon from "$lib/icons/Icon.svelte";
@@ -72,7 +76,6 @@
 	let versionsScroller = $state<HTMLDivElement>();
 	let pickerScroller = $state<HTMLDivElement>();
 	let picker = $state(false);
-	let pickerPanel = $state<HTMLElement>();
 	let pickerTrigger: HTMLButtonElement | undefined;
 	let showAlpha = $state(false);
 	let releaseFilter = $state<ReleaseFilter>("all");
@@ -215,15 +218,14 @@
 		return null;
 	}
 
-	async function openPicker(trigger: HTMLButtonElement) {
+	function openPicker(trigger: HTMLButtonElement) {
 		if (picker) {
 			closePicker();
 			return;
 		}
 		pickerTrigger = trigger;
 		picker = true;
-		await tick();
-		pickerPanel?.focus({ preventScroll: true });
+
 	}
 
 	function closePicker(restoreFocus = true) {
@@ -244,11 +246,59 @@
 		closePicker(fromPicker);
 	}
 
-	function setShowAlpha(value: boolean) {
+	// Rows are vertically ordered. Search and "show all" can expose thousands.
+	function visibleRows(scroller?: HTMLElement) {
+		const rows = new Map<HTMLElement, number>();
+		const children = scroller?.firstElementChild?.children;
+		if (!scroller || !children) return rows;
+		const viewport = scroller.getBoundingClientRect();
+		let low = 0, high = children.length;
+		while (low < high) {
+			const mid = (low + high) >>> 1;
+			if (children[mid].getBoundingClientRect().bottom <= viewport.top) low = mid + 1;
+			else high = mid;
+		}
+		for (let i = low; i < children.length; i++) {
+			const row = children[i] as HTMLElement;
+			const top = row.getBoundingClientRect().top;
+			if (top >= viewport.bottom) break;
+			if (row.hasAttribute("data-alpha")) rows.set(row, top);
+		}
+		return rows;
+	}
+
+	let toggleRevision = 0;
+	async function setShowAlpha(value: boolean) {
+		const revision = ++toggleRevision;
+		const scroller = matchMedia("(prefers-reduced-motion: reduce)").matches
+			? undefined : picker ? pickerScroller : versionsScroller;
+		const before = visibleRows(scroller);
+		if (!value) {
+			const fades = [];
+			for (const row of before.keys()) {
+				if (row.dataset.alpha === "true") {
+					fades.push(row.animate({ opacity: [1, 0] }, { duration: 100, fill: "forwards" }));
+				}
+			}
+			await Promise.allSettled(fades.map(animation => animation.finished));
+			for (const animation of fades) animation.cancel();
+			if (revision !== toggleRevision) return;
+		}
 		showAlpha = value;
 		if (!value) {
 			if (releaseFilter === "alpha") releaseFilter = "all";
 			if (selected?.channel === "alpha") selection = undefined;
+		}
+		await tick();
+		if (revision !== toggleRevision) return;
+		for (const [row, top] of visibleRows(scroller)) {
+			const previous = before.get(row);
+			if (previous !== undefined && previous !== top) {
+				row.animate({ transform: [`translateY(${previous - top}px)`, "translateY(0)"] },
+					{ duration: 210, easing: "ease-out" });
+			} else if (previous === undefined) {
+				row.animate({ opacity: [0, 1] }, { delay: 50, duration: 170, fill: "backwards" });
+			}
 		}
 	}
 
@@ -265,7 +315,14 @@
 		else if (tab !== "description") changeTab("description");
 		else onBack?.();
 	}
-</script>
+function formatNumber(num: number | undefined | null): string {
+		if (num == null) return "—";
+		if (num >= 1_000_000) return (num / 1_000_000).toFixed(1) + "M";
+		if (num >= 1_000) return (num / 1_000).toFixed(1) + "K";
+		return num.toString();
+	}
+
+	</script>
 
 {#snippet versionPagination(page: PackVersionPager, total: number)}
 	{#if total > PACK_VERSION_PAGE_SIZE && !page.showAll}
@@ -282,18 +339,12 @@
 	{#if version.value === latest}<span class="tag latest"
 			>{t("createInstance.pack.latest")}</span
 		>{/if}
-	<span class="tag" data-channel={version.channel}
-		>{t(`createInstance.pack.${version.channel}`)}</span
-	>
-	{#each version.packLoaders ?? [] as loader (loader)}
-		<PackLoaderBadge {loader} />
-	{/each}
+	<VersionBadges channel={version.channel} loaders={version.packLoaders} />
 {/snippet}
 
 {#snippet alphaToggle()}
 	<label class="alpha-toggle"
-		><input
-			type="checkbox"
+		><ToggleSwitch
 			checked={showAlpha}
 			onchange={(e) => setShowAlpha(e.currentTarget.checked)}
 		/>
@@ -301,17 +352,19 @@
 	>
 {/snippet}
 
+
 <div class="pack-detail">
-	<button
-		type="button"
-		class="secondary back"
-		onclick={onBack}
-	>
-		<Icon name="ui:chevron-left" size={16} />
-		{t("createInstance.backBtn")}
-	</button>
-	<div class="heading">
-		<div class="picture" aria-hidden="true">
+<div class="market-detail">
+	<div class="market-detail-header">
+		<button type="button" class="market-detail-close" onclick={onBack}>
+			<Icon name="ui:chevron-left" size={16} />
+			{t("market.detail.backToCatalog")}
+		</button>
+	</div>
+	<div class="market-detail-scroll">
+		<div class="market-detail-columns">
+			<div class="market-detail-hero">
+				<div class="market-detail-icon" aria-hidden="true">
 			<Icon name="instance:box" size={40} />
 			{#if item.iconUrl}<img
 					src={item.iconUrl}
@@ -320,32 +373,98 @@
 					onerror={(e) => e.currentTarget.setAttribute("hidden", "")}
 				/>{/if}
 		</div>
-		<div class="summary">
-			<h3>{item.title}</h3>
-			{#if item.author}<span class="muted">{item.author}</span>{/if}
-			<p>{item.description}</p>
-			<span class="muted"
-				>{item.downloads.toLocaleString()}
-				{t("createInstance.downloads")}</span
-			>
-			{#if item.categories?.length || item.packLoaders?.length}
-				<div
-					class="tags"
-				>
-					{#each [...new Set(item.categories ?? [])] as category}<span
-							class="tag">{category.replaceAll("-", " ")}</span
-						>{/each}
-					{#each item.packLoaders ?? [] as loader (loader)}
-						<PackLoaderBadge {loader} />
-					{/each}
+		
+				<div class="market-detail-identity">
+					<h2 class="market-detail-title">{item.title}</h2>
+					<p class="market-detail-author">{t("market.detail.by")} {item.author || t("market.detail.unknownAuthor")}</p>
 				</div>
-			{/if}
-		</div>
-	</div>
+			</div>
+			<aside class="market-detail-sidebar" aria-label={t("market.detail.projectInfo")}>
+				<div class="market-detail-stat">
+					<span class="market-detail-stat-label">{t("market.detail.downloads")}</span>
+					<span class="market-detail-stat-value">{formatNumber(item.downloads)}</span>
+				</div>
+				<div class="market-detail-version-row">
+					<span class="market-detail-version-label">{t("market.detail.selectedVersion")}</span>
+					<Select searchable value={selectedId ?? ""}
+						options={pickerList.versions.map(v => ({ value:v.value, label:v.label, channel: v.channel, loaders: v.packLoaders }))}
+						placeholder={installTask?.version ?? t("createInstance.pack.noVersionSelected")}
+						disabled={!!installTask || loading || !versions.length}
+						onexpand={openPicker}
+						onchange={(id) => { const v = versions.find(v => v.value === id); if (v) chooseVersion(v); }} />
+				</div>
+				<div class="market-detail-actions">
+				{#if installTask?.error != null}
+					<div class="retry-actions">
+						<button type="button" class="market-detail-btn primary" onclick={onRetryInstall}>
+							{t("common.retry")}
+						</button>
+						<button type="button" class="secondary install-button" onclick={onDismissInstall}>
+							{t("common.cancel")}
+						</button>
+					</div>
+				{:else}
+					<button
+						type="button"
+						class="market-detail-btn primary"
+						disabled={installing || loading || composingName || !selected}
+						onclick={installClick}
+					>
+						{#if installing}
+							<Loading size={16} />
+							{downloadSummary(installProgress ?? undefined)}
+						{:else}
+							{t("createInstance.installBtn")}
+						{/if}
+					</button>
+				{/if}
 
-	<div class="install-card">
-		<div class="install-row">
-			<div class="name">
+			</div>
+				{#if nameError}<p class="error" role="alert">{nameError}</p>{/if}
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if picker}
+			<ModalBase open={true} width="780px" title={t("createInstance.pack.chooseVersion")} focusOnOpen onclose={() => closePicker()}>
+			<section class="picker"
+				id={`${controlId}-picker`}
+				tabindex="-1"
+				aria-label={t("createInstance.pack.chooseVersion")}
+			>
+				<div class="filters">
+					<input type="search" class="text-input version-search"
+						aria-label={t("createInstance.pack.searchVersions")}
+						placeholder={t("createInstance.pack.searchVersions")}
+						value={pickerPage.query}
+						oninput={(e) => searchVersions(pickerPage, e.currentTarget.value, pickerScroller)} />
+					{@render alphaToggle()}
+				</div>
+				<div class="version-scroll" bind:this={pickerScroller} tabindex="-1" role="region" aria-label={t("createInstance.pack.chooseVersion")}>
+				<div class="picker-list">
+					{#each matchingPickerVersions as version (version.value)}
+						<button
+							class="version-row picker-item"
+							data-alpha={version.channel === "alpha"}
+							class:chosen={selectedId === version.value}
+							type="button"
+							onclick={() => chooseVersion(version, true)}
+						>
+							<span>{version.label}</span><span class="tags"
+								>{@render versionTags(
+									version,
+									pickerList.latest,
+								)}</span
+							>
+						</button>
+					{:else}<p class="muted">
+							{t("createInstance.pack.noFiles")}
+						</p>{/each}
+					{@render versionPagination(pickerPage, pickerList.versions.length)}
+				</div>
+				<ScrollToTopButton scroller={pickerScroller} />
+				</div>
+			</section>
+			</ModalBase>
+		{/if}
+				<div class="name">
 				{#if editing}
 					<label for={`${controlId}-name`} class="muted"
 						>{t("createInstance.nameLabel")}</label
@@ -392,106 +511,9 @@
 				{/if}
 				<span class="muted" role="status">{nameSaved ? t("createInstance.pack.nameSaved") : ""}</span>
 			</div>
-			<div class="install-actions">
-				{#if installTask?.error != null}
-					<div class="retry-actions">
-						<button type="button" class="btn-primary install-button" onclick={onRetryInstall}>
-							{t("common.retry")}
-						</button>
-						<button type="button" class="secondary install-button" onclick={onDismissInstall}>
-							{t("common.cancel")}
-						</button>
-					</div>
-				{:else}
-					<button
-						type="button"
-						class="btn-primary install-button"
-						disabled={installing || loading || composingName || !selected}
-						onclick={installClick}
-					>
-						{#if installing}
-							<Loading size={16} />
-							{downloadSummary(installProgress ?? undefined)}
-						{:else}
-							{t("createInstance.installBtn")}
-						{/if}
-					</button>
-				{/if}
-				<div class="version-summary">
-					<span class="version-label">{selected?.label ?? installTask?.version ?? t("createInstance.pack.noVersionSelected")}</span>
-				{#each selected?.packLoaders ?? [] as loader (loader)}
-					<PackLoaderBadge {loader} />
-				{/each}
-					<button type="button" class="text-action"
-						disabled={!!installTask || loading || !versions.length}
-						aria-expanded={picker}
-						aria-controls={picker ? `${controlId}-picker` : undefined}
-						onclick={(e) => openPicker(e.currentTarget)}>
-						{t("createInstance.pack.changeVersion")}
-					</button>
-				</div>
-			</div>
-		</div>
-		{#if nameError}<p class="error" role="alert">{nameError}</p>{/if}
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
-		{#if picker}
-			<section
-				class="picker"
-				transition:slide={{ duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180 }}
-				bind:this={pickerPanel}
-				id={`${controlId}-picker`}
-				tabindex="-1"
-				aria-label={t("createInstance.pack.chooseVersion")}
-			>
-				<div class="filters">
-					<input type="search" class="text-input version-search"
-						aria-label={t("createInstance.pack.searchVersions")}
-						placeholder={t("createInstance.pack.searchVersions")}
-						value={pickerPage.query}
-						oninput={(e) => searchVersions(pickerPage, e.currentTarget.value, pickerScroller)} />
-					{@render alphaToggle()}
-				</div>
-				<div class="version-scroll" bind:this={pickerScroller} tabindex="-1" role="region" aria-label={t("createInstance.pack.chooseVersion")}>
-				<div class="picker-list">
-					{#each matchingPickerVersions as version (version.value)}
-						<button
-							class="version-row picker-item"
-							class:chosen={selectedId === version.value}
-							type="button"
-							onclick={() => chooseVersion(version, true)}
-						>
-							<span>{version.label}</span><span class="tags"
-								>{@render versionTags(
-									version,
-									pickerList.latest,
-								)}</span
-							>
-						</button>
-					{:else}<p class="muted">
-							{t("createInstance.pack.noFiles")}
-						</p>{/each}
-					{@render versionPagination(pickerPage, pickerList.versions.length)}
-				</div>
-				<ScrollToTopButton scroller={pickerScroller} />
-				</div>
-			</section>
-		{/if}
-	</div>
-
-	<nav class="tabs" aria-label={t("createInstance.detailsTitle")}>
-		{#each tabs as id}
-			<button
-				class="secondary"
-				class:chosen={tab === id}
-				type="button"
-				aria-pressed={tab === id}
-				onclick={() => changeTab(id)}
-			>
-				{t(`createInstance.pack.${id}`)}
-			</button>
-		{/each}
-		<button
-			class="secondary site"
+			
+				<div class="meta"><h3>{t("createInstance.pack.website")}</h3><button
+			class="text-action source-link"
 			type="button"
 			disabled={!website}
 			onclick={() => {
@@ -512,11 +534,36 @@
 					d="M13 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7M14 4h6v6M20 4l-9 9"
 				/></svg
 			>
-			{t("createInstance.pack.website")}
-		</button>
-	</nav>
-
-	{#if tab === "description"}
+			{website?.includes("modrinth.com") ? "Modrinth" : website?.includes("curseforge.com") ? "CurseForge" : t("createInstance.pack.website")}
+		</button></div>
+				{#if (selected?.packLoaders ?? item.packLoaders)?.length}
+					<div class="meta"><h3>{t("market.detail.modLoaders")}</h3>
+						<div class="tags">{#each selected?.packLoaders ?? item.packLoaders ?? [] as loader (loader)}<PackLoaderBadge {loader} />{/each}</div>
+					</div>
+				{/if}
+				{#if item.categories?.length}
+					<div class="meta"><h3>{t("market.detail.categories")}</h3>
+						<div class="tags">{#each [...new Set(item.categories)] as category}<span class="tag">{category.replaceAll("-", " ")}</span>{/each}</div>
+					</div>
+				{/if}
+			</aside>
+			<div class="market-detail-content">
+				<p class="market-detail-description">{item.description}</p>
+				<div class="market-detail-readme">
+					<nav class="tabs" aria-label={t("createInstance.detailsTitle")}>
+		{#each tabs as id}
+			<button
+				class="market-detail-section-title"
+				class:chosen={tab === id}
+				type="button"
+				aria-pressed={tab === id}
+				onclick={() => changeTab(id)}
+			>
+				{t(`createInstance.pack.${id}`)}
+			</button>
+		{/each}
+		</nav>
+					{#if tab === "description"}
 		{#if description}{@render description(item)}{/if}
 	{:else if tab === "gallery"}
 		<div class="gallery">
@@ -580,6 +627,7 @@
 				{#each matchingVersions as version (version.value)}
 					<div
 						class="file"
+						data-alpha={version.channel === "alpha"}
 						class:chosen={selectedId === version.value}
 					>
 						<div class="version-row">
@@ -632,6 +680,11 @@
 			</div>
 		{/if}
 	{/if}
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
 </div>
 
 {#if properties && loaders}
@@ -647,8 +700,8 @@
 {/if}
 {#if galleryIndex >= 0}
 	<GalleryViewer
-		images={gallery}
-		bind:index={galleryIndex}
+		count={gallery.length} imageAt={(i) => gallery[i]}
+		index={galleryIndex} onstep={(i) => (galleryIndex = i)}
 		onclose={() => {
 			galleryIndex = -1;
 			restoreDialogFocus();
@@ -657,18 +710,33 @@
 {/if}
 
 <style>
-	.pack-detail,
-	.summary,
+	.pack-detail {
+		container: market / inline-size;
+		background: var(--bg-main);
+		border-radius: var(--border-radius);
+		overflow: hidden;
+	}
+	.market-detail { height: min(65vh, 840px); }
+	.market-detail-icon { position:relative; }
+	.market-detail-icon img { position:absolute; inset:0; }
+	.meta, .name { border-top:1px solid var(--border); padding-top:16px; font-size:.8rem; }
+	.meta h3 { margin:0 0 12px; font-size:.8rem; color:var(--text-secondary); }
+	.source-link { display:flex; gap:8px; align-items:center; }
+	.name-row { margin-top:6px; }
+	.name input { width:100%; }
+	.tabs button { background:none; border:none; padding:0; cursor:pointer; }
+	.tabs button:hover, .tabs button.chosen { color:var(--text-primary); }
+	.tabs button:not(.chosen) { font-weight:400; }
+	
 	.files {
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
 		min-width: 0;
 	}
-	.heading,
-	.install-row,
+
 	.name-row,
-	.install-actions,
+
 	.tabs,
 	.filters,
 	.version-row,
@@ -679,41 +747,12 @@
 		gap: 8px;
 		flex-wrap: wrap;
 	}
-	.heading {
-		align-items: flex-start;
-		gap: 16px;
-		flex-wrap: nowrap;
-	}
-	.picture {
-		position: relative;
-		flex: 0 0 auto;
-		display: grid;
-		place-items: center;
-		width: clamp(64px, 17cqw, 132px);
-		aspect-ratio: 1;
-		background: var(--bg-card);
-		border: 1px solid var(--border);
-		border-radius: var(--border-radius-sm);
-		overflow: hidden;
-	}
-	.picture img {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-	}
-	.summary {
-		flex: 1;
-		gap: 4px;
-		overflow-wrap: anywhere;
-	}
 	h3,
 	p,
 	figure {
 		margin: 0;
 	}
-	.summary p,
+
 	.version-row {
 		font-size: 0.84rem;
 	}
@@ -721,12 +760,7 @@
 		color: var(--text-secondary);
 		font-size: 0.78rem;
 	}
-	.back {
-		align-self: flex-start;
-		display: flex;
-		align-items: center;
-		gap: 5px;
-	}
+
 	.secondary,
 	.tag {
 		border: 1px solid var(--border);
@@ -754,14 +788,14 @@
 		font-size: 0.74rem;
 		padding: 3px 7px;
 	}
-	.install-card,
+
 	.file {
 		border: 1px solid var(--border);
 		border-radius: var(--border-radius-sm);
 		background: var(--bg-card);
 		padding: 9px;
 	}
-	.install-row,
+
 	.version-row {
 		justify-content: space-between;
 	}
@@ -788,13 +822,7 @@
 	}
 	.cancel-name { color: var(--color-error); }
 	.version-search { flex: 1 1 230px; min-width: 0; }
-	.install-actions {
-		margin-inline-start: auto;
-		flex-direction: column;
-		align-items: flex-end;
-		min-width: 0;
-		max-width: min(320px, 100%);
-	}
+
 	.install-button {
 		min-height: calc(var(--button-height) + 4px);
 		min-width: min(104px, 100%);
@@ -805,30 +833,16 @@
 		justify-content: flex-end;
 		gap: 8px;
 	}
-	.version-summary {
-		display: flex;
-		justify-content: flex-end;
-		text-align: end;
-		font-size: 0.72rem;
-		align-items: center;
-		gap: 6px;
-		flex-wrap: wrap;
-		overflow-wrap: anywhere;
-	}
-	.version-label {
-		font-size: 0.67rem;
-		font-weight: normal;
-	}
-	.picker {
-		margin-top: 8px;
-		padding-top: 8px;
-		border-top: 1px solid var(--border);
-	}
+	.picker { display:flex; flex-direction:column; height:min(60vh, 590px); gap:12px; }
+	.picker .version-scroll { max-height:none; min-height:0; }
+	.picker .picker-item { padding:12px; background:var(--bg-card); border:1px solid var(--border); }
+	.picker .picker-item:hover { background:var(--surface-hover); }
 	.picker-list {
 		display: grid;
 		gap: 4px;
 	}
 	.version-scroll {
+		overflow-anchor: none;
 		max-height: min(230px, 35vh);
 		overflow-y: auto;
 		overscroll-behavior-y: contain;
@@ -870,7 +884,7 @@
 	[data-channel="release"] { --channel-bg: #8bd9a0; --channel-ink: #163821; }
 	[data-channel="beta"] { --channel-bg: #efbf70; --channel-ink: #422900; }
 	[data-channel="alpha"] { --channel-bg: #ed8e91; --channel-ink: #481719; }
-	.tag[data-channel], .secondary[data-channel] {
+	.secondary[data-channel] {
 		color: var(--channel-ink);
 		background: var(--channel-bg);
 		border-color: var(--channel-bg);
@@ -878,10 +892,7 @@
 	.secondary[data-channel]:is(:hover, .chosen) {
 		border-color: var(--channel-ink);
 	}
-	.tabs {
-		padding-block: 4px 8px;
-		border-bottom: 1px solid var(--border);
-	}
+	.tabs { gap:16px; }
 	.file.chosen, .picker-item.chosen {
 		border-color: var(--accent);
 		box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 28%, transparent);

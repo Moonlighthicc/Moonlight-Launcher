@@ -208,8 +208,7 @@
 <style>
 	.library {
 		width: 100%; min-width: 0; overflow: auto; container-type: inline-size;
-		background: radial-gradient(ellipse 85% 340px at 75% 0%, var(--launcher-glow), transparent),
-			linear-gradient(var(--launcher-veil), transparent 460px);
+		background: transparent;
 	}
 	.library-inner { max-width: 1520px; margin-inline: auto; padding: clamp(14px, 2cqi, 26px) clamp(18px, 4cqi, 52px) clamp(18px, 4cqi, 52px); }
 	.library-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-block: 10px 20px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }

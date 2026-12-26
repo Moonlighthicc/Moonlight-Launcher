@@ -25,7 +25,6 @@
         import NotificationContainer from "$lib/components/ui/NotificationContainer.svelte";
         import JreInstallPrompt from "$lib/components/ui/JreInstallPrompt.svelte";
         import InstanceViewSkeleton from "$lib/components/instances/InstanceView/InstanceViewSkeleton.svelte";
-        import ProfileViewSkeleton from "$lib/components/profiles/ProfileViewSkeleton.svelte";
         import SettingsSkeleton from "$lib/components/settings/SettingsSkeleton.svelte";
         import InstanceDrawerSkeleton from "$lib/components/instances/InstanceDrawer/InstanceDrawerSkeleton.svelte";
         import AccountSetup from "$lib/components/layout/auth/AccountSetup.svelte";
@@ -129,9 +128,9 @@
         let resizeStart = $state<{ pointerId: number; coordinate: number; size: number } | null>(null);
         let quickMenuOpen = $state(false);
         let instanceEditorOpen = $state(false);
-        let versionDownloaderOpen = $state(false);
         let openCreateModal = $state(false);
         let showProfileView = $state(false);
+        let createDialog = $state<{ acceptArchive: (path: string) => boolean }>();
         let dropPath = $state("");
         let dropOpen = $state(false);
         let dropBusy = $state(false);
@@ -154,16 +153,6 @@
         );
         const SettingsComponent = $derived(settingsPanel.component);
 
-        const versionPanel = lazyComponent(
-                () =>
-                        import("$lib/components/layout/VersionDownloader/VersionDownloader.svelte"),
-                () => versionDownloaderOpen,
-                (error) => {
-                        versionDownloaderOpen = false;
-                        showError(t("errors.title"), String(error));
-                },
-        );
-        const VersionDownloaderComponent = $derived(versionPanel.component);
 
         const createPanel = lazyComponent(
                 () =>
@@ -284,6 +273,7 @@
         });
 
         onMount(async () => {
+                if (!logParams) void setupDragDrop();
                 injectProjectFonts();
                 initEventListeners(logParams ? "logs" : "main");
                 if (logParams) {
@@ -333,7 +323,7 @@
                 }
                 startupReady = true;
 
-                setupDragDrop();
+
         });
 
         onDestroy(() => {
@@ -369,17 +359,17 @@
 
         async function setupDragDrop() {
                 try {
-                        const { getCurrentWebview } =
-                                await import("@tauri-apps/api/webview");
+                        const { getCurrentWindow } =
+                                await import("@tauri-apps/api/window");
                         if (destroyed) return;
-                        const webview = getCurrentWebview();
-                        unlistenDragDrop = await webview.onDragDropEvent((event) => {
+                        const mainWindow = getCurrentWindow();
+                        unlistenDragDrop = await mainWindow.onDragDropEvent((event) => {
                                 if (destroyed) return;
                                 if (event.payload.type === "enter") {
                                         const payload = event.payload as { paths: string[] };
                                         dragPaths = payload.paths ?? [];
                                         isDragOver =
-                                                dragPaths.length > 0 &&
+                                                !dropBusy && dragPaths.length > 0 &&
                                                 dragPaths.some(
                                                         (p) =>
                                                                 /\.(mrpack|zip)$/i.test(p) ||
@@ -391,10 +381,14 @@
                                 } else if (event.payload.type === "drop") {
                                         isDragOver = false;
                                         const paths =
-                                                (event.payload as { paths: string[] }).paths ?? [];
+                                                event.payload.paths.length ? event.payload.paths : dragPaths;
                                         const themeFile = paths.find((p) => p.toLowerCase().endsWith(`.${THEME_EXTENSION}`));
                                         const archive = paths.find((path) => /\.(mrpack|zip)$/i.test(path));
                                         if (archive && !dropBusy) {
+                                                if (!dropOpen && openCreateModal && createDialog?.acceptArchive(archive)) {
+                                                        dragPaths = [];
+                                                        return;
+                                                }
                                                 dropPath = archive;
                                                 dropOpen = true;
                                         } else if (themeFile) {
@@ -430,9 +424,12 @@
         let panelPointer = $state<(FloatPosition & { id: number; x: number; y: number; floating: boolean; active: boolean }) | null>(null);
         let dropTarget = $state<SidebarDropTarget | null>(null);
         let panelDragOffset = $state<{ x: number; y: number } | null>(null);
-        const floatingPosition = workspaceAppearance;
-        const dock = $derived(workspaceAppearance.floating ? floatingPosition.edge : sidebarLayout.dock);
-        const navAlign = $derived(workspaceAppearance.floating ? floatingAlign(dock, floatingPosition.offset) : sidebarLayout.align);
+        let preview = $state<FloatPosition | null>(null);
+        const floating = $derived(dropTarget === "float" ? !workspaceAppearance.floating : workspaceAppearance.floating);
+        const floatingPosition = $derived(preview ?? workspaceAppearance);
+        const dock = $derived(preview?.edge ?? (floating ? workspaceAppearance.edge : sidebarLayout.dock));
+        const navAlign = $derived(floating ? floatingAlign(dock, floatingPosition.offset)
+                : preview ? (preview.offset > 0.5 ? "end" : "start") : sidebarLayout.align);
         const sidebarMovementLocked = $derived(panelLayout.locked || isSidebarPositionLocked());
         const sidebarLockLabel = $derived(t(workspaceAppearance.floating ? "workspace.lockFloatingPosition" : "workspace.lockSidebarPosition"));
         $effect(() => {
@@ -472,18 +469,25 @@
         });
         const floatingLengthKey = $derived(horizontalDock ? "horizontalLength" : "verticalLength");
         const floatingPercent = $derived(lengthDrag?.percent ?? workspaceAppearance[floatingLengthKey]);
-        const floatGeometry = $derived(floatingSidebarGeometry(sidebarAxis, workspaceAppearance.size,
+        let draggedWidth = $state<number | null>(null);
+        const baseFloat = $derived(floatingSidebarGeometry(sidebarAxis, workspaceAppearance.size,
                 horizontalDock ? appWidth : appHeight, floatingPercent));
-        const geometry = $derived(workspaceAppearance.floating ? floatGeometry : sidebarGeometry(sidebarAxis,
+        const floatGeometry = $derived(horizontalDock ? baseFloat : {
+                ...baseFloat, size: Math.round((draggedWidth ?? workspaceAppearance.verticalWidth) * baseFloat.scale)
+        });
+        const geometry = $derived(floating ? floatGeometry : sidebarGeometry(sidebarAxis,
                 narrowWindow && sidebarSize[sidebarAxis] > sidebarSizes[sidebarAxis].threshold
                         ? sidebarSizes[sidebarAxis].compact
                         : sidebarSize[sidebarAxis], narrowWindow));
         const resizeDirection = $derived(dock === "right" || dock === "bottom" ? -1 : 1);
         let appEl: HTMLDivElement | undefined = $state();
         let sidebarEl: HTMLDivElement | undefined = $state();
+        const draggingPanel = $derived(panelDragOffset !== null);
         const sidebarPlacement = $derived({
-                dock, align: navAlign, floating: workspaceAppearance.floating,
-                offset: workspaceAppearance.floating ? floatingPosition.offset : null,
+                dragging: draggingPanel,
+                dock, align: navAlign, floating,
+                offset: floating ? floatingPosition.offset : null,
+                snapped: !!dropTarget,
         });
         let lastSidebarPlacement: typeof sidebarPlacement | undefined;
         let sidebarMove: Animation | undefined;
@@ -496,12 +500,34 @@
                 const duration = animDuration(WINDOW_ENTER_MS);
                 if (!duration) sidebarMove?.cancel();
                 if (!element || !previous) return;
+                if (next.dragging) {
+                        if (previous.dock === next.dock && previous.align === next.align && previous.floating === next.floating) return;
+                        const from = element.getBoundingClientRect();
+                        sidebarMove?.cancel();
+                        if (!duration) return;
+                        const turn = isHorizontalDock(previous.dock) !== isHorizontalDock(next.dock);
+                        const horizontal = isHorizontalDock(next.dock);
+                        const angle = turn ? (horizontal ? 90 : -90) * ((horizontal ? next : previous).align === "end" ? -1 : 1) : 0;
+                        void tick().then(() => {
+                                if (!panelPointer?.active || !element.isConnected) return;
+                                const to = element.getBoundingClientRect();
+                                const x = from.left - to.left + (from.width - to.width) / 2;
+                                const y = from.top - to.top + (from.height - to.height) / 2;
+                                const scale = Math.min(1, (turn ? from.height : from.width) / to.width, (turn ? from.width : from.height) / to.height);
+                                sidebarMove = element.animate([
+                                        { transform: `translate(${x}px, ${y}px) rotate(${angle}deg) scale(${scale})` },
+                                        { transform: "none" },
+                                ], { duration: duration * .8, easing: WINDOW_EASING });
+                        });
+                        return;
+                }
 
                 const sameEdge = previous.dock === next.dock && previous.floating === next.floating;
-                if (sameEdge && previous.align === next.align && previous.offset === next.offset) return;
+                if (previous.snapped && sameEdge && previous.align === next.align && previous.offset === next.offset) return;
+                if (!previous.dragging && sameEdge && previous.align === next.align && previous.offset === next.offset) return;
 
-                // A floating panel moving along the same edge slides from where it was actually drawn.
-                const from = duration && sameEdge && next.floating ? element.getBoundingClientRect() : null;
+                // Capture the visible bounds before the dragged panel returns to layout.
+                const from = duration && (previous.dragging || !sameEdge || next.floating) ? element.getBoundingClientRect() : null;
                 sidebarMove?.cancel();
                 // A new edge can turn the full window width into the sidebar's thickness.
                 // Settle that layout immediately; only the position should animate.
@@ -514,12 +540,13 @@
                         if (!duration || panelPointer || resizeStart || lengthDrag) return;
                         let offset = sidebarDockSlideOffset(next.dock, sameEdge && !next.floating ? next.align : undefined);
                         if (from) {
-                                offset = { x: from.x - to.x, y: from.y - to.y };
+                                offset = { x: from.x - to.x + (from.width - to.width) / 2,
+                                        y: from.y - to.y + (from.height - to.height) / 2 };
                                 if (Math.hypot(offset.x, offset.y) < 1) return;
                         }
                         sidebarMove = element.animate([
-                                { translate: `${offset.x}px ${offset.y}px`, opacity: from ? 1 : 0 },
-                                { translate: "0px 0px", opacity: 1 },
+                                { translate: `${offset.x}px ${offset.y}px`, scale: "1" },
+                                { translate: "0px 0px", scale: "1" },
                         ], { duration, easing: WINDOW_EASING });
                 });
                 return () => {
@@ -530,7 +557,7 @@
 
         function grabFloatingLength(event: PointerEvent) {
                 const { length, available, minimum } = floatGeometry;
-                if (sidebarMovementLocked || !event.isPrimary || event.button !== 0 || minimum >= available || panelPointer || lengthDrag || !sidebarEl) return;
+                if (sidebarMovementLocked || !event.isPrimary || event.button !== 0 || minimum >= available || resizeStart || panelPointer || lengthDrag || !sidebarEl) return;
                 sidebarMove?.cancel();
                 sidebarEl.setPointerCapture(event.pointerId);
                 lengthDrag = { pointer: event.pointerId, coord: horizontalDock ? event.clientX : event.clientY,
@@ -578,6 +605,27 @@
                 setFloatingSidebarLength(sidebarAxis, percent);
         }
 
+        function previewPlacement(target: SidebarDropTarget | null, event: PointerEvent): FloatPosition | null {
+                if (!panelPointer) return null;
+                if (target === "float") return floatingPositionFromDock(sidebarLayout.dock, sidebarLayout.align);
+                if (target === "top" || target === "bottom") {
+                        const rect = appEl?.getBoundingClientRect();
+                        const { available, length } = floatingSidebarGeometry("horizontal", workspaceAppearance.size, appWidth, workspaceAppearance.horizontalLength);
+                        const delta = rect ? event.clientX - rect.left - rect.width / 2 : 0;
+                        return { edge: target, offset: floatingSidebarDragOffset(0.5, delta, available, length) };
+                }
+                if (target) {
+                        const cell = placementOf(target);
+                        return floatingPositionFromDock(cell.dock, cell.align);
+                }
+                if (!panelPointer.floating) return null;
+                const { edge, offset, x, y } = panelPointer;
+                const horizontal = isHorizontalDock(edge);
+                const { available, length } = floatingSidebarGeometry(horizontal ? "horizontal" : "vertical", workspaceAppearance.size,
+                        horizontal ? appWidth : appHeight, horizontal ? workspaceAppearance.horizontalLength : workspaceAppearance.verticalLength);
+                return { edge, offset: floatingSidebarDragOffset(offset, horizontal ? event.clientX - x : event.clientY - y, available, length) };
+        }
+
         function startPanelDrag(event: PointerEvent) {
                 if (sidebarMovementLocked || !event.isPrimary || event.button !== 0 || panelPointer || resizeStart || lengthDrag || !sidebarEl) return;
                 sidebarMove?.cancel();
@@ -600,32 +648,25 @@
                 if (event.type === "pointermove" && event.buttons !== 0 && !sidebarEl.hasPointerCapture(event.pointerId)) {
                         sidebarEl.setPointerCapture(event.pointerId);
                 }
-                panelDragOffset = { x: dx, y: dy };
                 dropTarget = targetAt(event);
+                preview = previewPlacement(dropTarget, event);
+                panelDragOffset = dropTarget ? { x: 0, y: 0 } : { x: dx, y: dy };
         }
 
         function dropPanel(event: PointerEvent) {
                 if (event.pointerId !== panelPointer?.id) return;
-                const { floating, active, edge, offset, x, y } = panelPointer;
+                const { floating, active } = panelPointer;
                 if (event.type !== "pointerup" || !active) { cancelPanelDrag(); return; }
                 dragPanel(event);
                 if (!panelPointer) return;
                 const target = dropTarget;
+                const destination = preview;
                 cancelPanelDrag();
                 if (target === "float") setSidebarFloating(!floating);
-                else if (target === "top" || target === "bottom") {
-                        const rect = appEl?.getBoundingClientRect();
-                        const { available, length } = floatingSidebarGeometry("horizontal", workspaceAppearance.size, appWidth, workspaceAppearance.horizontalLength);
-                        const delta = rect ? event.clientX - (rect.left + rect.width / 2) : 0;
-                        updateWorkspaceAppearance({ edge: target, offset: floatingSidebarDragOffset(0.5, delta, available, length) });
-                } else if (target) {
-                        const { dock, align } = placementOf(target);
-                        if (floating) updateWorkspaceAppearance(floatingPositionFromDock(dock, align));
-                        else setSidebarPlacement(dock, align);
-                } else if (floating) {
-                        const { available, length } = floatGeometry;
-                        const delta = isHorizontalDock(edge) ? event.clientX - x : event.clientY - y;
-                        updateWorkspaceAppearance({ edge, offset: floatingSidebarDragOffset(offset, delta, available, length) });
+                else if (floating && destination) updateWorkspaceAppearance(destination);
+                else if (target && target !== "top" && target !== "bottom") {
+                        const placement = placementOf(target);
+                        setSidebarPlacement(placement.dock, placement.align);
                 }
         }
 
@@ -633,6 +674,7 @@
                 const id = panelPointer?.id;
                 panelPointer = null;
                 dropTarget = null;
+                preview = null;
                 panelDragOffset = null;
                 if (id !== undefined && sidebarEl?.hasPointerCapture(id)) sidebarEl.releasePointerCapture(id);
         }
@@ -674,7 +716,7 @@
         }
 
         function startSidebarResize(event: PointerEvent) {
-                if (!event.isPrimary || event.button !== 0 || resizeStart || panelPointer) return;
+                if (!event.isPrimary || event.button !== 0 || resizeStart || panelPointer || lengthDrag) return;
                 sidebarMove?.cancel();
                 const handle = event.currentTarget as HTMLElement;
                 handle.focus({ preventScroll: true });
@@ -685,12 +727,20 @@
         function moveSidebarResize(event: PointerEvent) {
                 if (event.pointerId !== resizeStart?.pointerId) return;
                 const coordinate = horizontalDock ? event.clientY : event.clientX;
-                sidebarSize[sidebarAxis] = limitSidebarSize(sidebarAxis,
-                        resizeStart.size + resizeDirection * (coordinate - resizeStart.coordinate), narrowWindow);
+                const size = resizeStart.size + resizeDirection * (coordinate - resizeStart.coordinate);
+                if (floating) draggedWidth = floatingWidth(size);
+                else sidebarSize[sidebarAxis] = limitSidebarSize(sidebarAxis, size, narrowWindow);
+        }
+
+        function floatingWidth(size: number) {
+                return Math.max(sidebarSizes.vertical.compact, limitSidebarSize("vertical", size / baseFloat.scale, true));
         }
 
         function endSidebarResize(event: PointerEvent) {
                 if (event.pointerId !== resizeStart?.pointerId) return;
+                if (draggedWidth !== null && event.type === "pointerup" && floating && !sidebarMovementLocked)
+                        updateWorkspaceAppearance({ verticalWidth: draggedWidth });
+                draggedWidth = null;
                 resizeStart = null;
         }
 
@@ -699,13 +749,14 @@
                 const grow = horizontalDock ? "ArrowDown" : "ArrowRight";
                 const shrink = horizontalDock ? "ArrowUp" : "ArrowLeft";
                 let size: number;
-                if (event.key === "Home") size = limits.min;
-                else if (event.key === "End") size = narrowWindow ? limits.compactMax : limits.max;
+                if (event.key === "Home") size = floating ? 0 : limits.min;
+                else if (event.key === "End") size = narrowWindow && !floating ? limits.compactMax : limits.max;
                 else if (event.key === grow || event.key === shrink)
-                        size = (narrowWindow ? geometry.size : sidebarSize[sidebarAxis]) + (event.key === grow ? 1 : -1) * resizeDirection * 8;
+                        size = (floating || narrowWindow ? geometry.size : sidebarSize[sidebarAxis]) + (event.key === grow ? 1 : -1) * resizeDirection * 8;
                 else return;
                 event.preventDefault();
-                sidebarSize[sidebarAxis] = limitSidebarSize(sidebarAxis, size, narrowWindow);
+                if (floating) updateWorkspaceAppearance({ verticalWidth: floatingWidth(size) });
+                else sidebarSize[sidebarAxis] = limitSidebarSize(sidebarAxis, size, narrowWindow);
         }
 
         function onTutorialClose() {
@@ -719,9 +770,10 @@
                         (instance) => instance.name === pendingModpackName,
                 );
                 if (instance) {
+                        pendingModpackName = null;
+                        if (instanceNav.editActionGuard || editingInstance || dropOpen) return;
                         selectedInstance = instance;
                         showProfileView = false;
-                        pendingModpackName = null;
                 }
         }
 
@@ -804,7 +856,7 @@
 {:else}
         <div
                 class="app-container dock-{dock}"
-                class:floating-navigation={workspaceAppearance.floating}
+                class:floating-navigation={floating}
                 class:drag-over={isDragOver}
                 class:moving-panel={panelDragOffset !== null}
                 bind:this={appEl}
@@ -825,6 +877,7 @@
                         </div>
                 {/if}
 
+                <div class="background-overlay" data-part="background-overlay" aria-hidden="true"></div>
                 <div
                         id="instance-sidebar"
                         class="sidebar-container"
@@ -834,16 +887,17 @@
                         class:grabbed={panelDragOffset !== null}
                         class:can-grab={!sidebarMovementLocked}
                         class:horizontal={horizontalDock}
-                        class:floating-sidebar={workspaceAppearance.floating}
-                        style:--float-offset={floatingPosition.offset}
+                        class:floating-sidebar={floating}
+                        style:--float-offset={panelDragOffset && !dropTarget ? workspaceAppearance.offset : floatingPosition.offset}
                         style:--float-margin={`${floatingPanelMargin}px`}
                         style:--float-length={`${floatGeometry.length}px`}
                         style:--float-body-length={`${Math.max(0, floatGeometry.length - 2) / floatGeometry.scale}px`}
                         style:--float-body-thickness={`${(floatGeometry.size - 2) / floatGeometry.scale}px`}
                         style:--float-zoom={floatGeometry.scale}
                         style:--sidebar-size={`${geometry.size}px`}
-                        style:--sidebar-card-scale={workspaceAppearance.floating ? 1 : geometry.scale}
+                        style:--sidebar-card-scale={floating ? 1 : geometry.scale}
                         style:--sidebar-resize-duration={`${sidebarTransitionDuration}s`}
+                        class:snapped={!!dropTarget}
                         style:--panel-drag-x={`${panelDragOffset?.x ?? 0}px`}
                         style:--panel-drag-y={`${panelDragOffset?.y ?? 0}px`}
                         onlostpointercapture={(event) => {
@@ -871,8 +925,8 @@
                                         onopenquickmenu={() => (quickMenuOpen = true)}
                                         onopenprofileview={() => (showProfileView = !showProfileView)}
                                         profileOpen={showProfileView}
-                                        onopenversiondownloader={() =>
-                                                (versionDownloaderOpen = true)}
+                                        settingsOpen={quickMenuOpen}
+                                        createOpen={openCreateModal}
                                         onopencreateinstance={() => (openCreateModal = true)}
                                         onopeneditinstance={editInstance}
                                         ondeleteinstance={requestDelete}
@@ -891,8 +945,8 @@
                                         onopenquickmenu={() => (quickMenuOpen = true)}
                                         onopenprofileview={() => (showProfileView = !showProfileView)}
                                         profileOpen={showProfileView}
-                                        onopenversiondownloader={() =>
-                                                (versionDownloaderOpen = true)}
+                                        settingsOpen={quickMenuOpen}
+                                        createOpen={openCreateModal}
                                         onopencreateinstance={() => (openCreateModal = true)}
                                         onopenlibrary={showLibrary}
                                         oninstancemenu={(event) => void instanceMenu?.openContextMenu(event)}
@@ -900,12 +954,12 @@
                                         {dock}
                                         align={navAlign}
                                         {sidebarLock}
-                                        floatingScale={workspaceAppearance.floating ? floatGeometry.scale : undefined}
+                                        floatingScale={floating ? floatGeometry.scale : undefined}
                                         onpaneldrag={sidebarMovementLocked ? undefined : startPanelDrag}
                                         onpanelmovekey={sidebarMovementLocked ? undefined : movePanelByKey}
                                 />
                         {/if}
-                        {#if workspaceAppearance.floating}
+                        {#if floating}
                                 {#if !sidebarMovementLocked}
                                         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard-adjustable panel splitter) -->
                                         <div class="float-length-handle" class:from-start={floatingPosition.offset > 0.5}
@@ -914,14 +968,16 @@
                                                 aria-valuemin={30} aria-valuemax={100} aria-valuenow={floatingPercent} aria-valuetext={`${floatingPercent}%`}
                                                 onpointerdown={grabFloatingLength} onkeydown={resizeFloatingWithKeys}></div>
                                 {/if}
-                        {:else}
+                        {/if}
+                        {#if !floating || (!horizontalDock && !sidebarMovementLocked)}
+                        
                         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Focusable ARIA window splitter) -->
                         <div class="sidebar-resize-handle {dock}"
                                 role="separator" tabindex="0"
                                 aria-label={t("sidebar.resize")}
                                 aria-orientation={horizontalDock ? "horizontal" : "vertical"}
-                                aria-valuemin={sidebarSizes[sidebarAxis].min}
-                                aria-valuemax={sidebarSizes[sidebarAxis][narrowWindow ? "compactMax" : "max"]}
+                                aria-valuemin={floating ? baseFloat.size : sidebarSizes[sidebarAxis].min}
+                                aria-valuemax={floating ? Math.round(sidebarSizes.vertical.compactMax * baseFloat.scale) : sidebarSizes[sidebarAxis][narrowWindow ? "compactMax" : "max"]}
                                 aria-valuenow={geometry.size}
                                 onpointerdown={startSidebarResize}
                                 onpointermove={moveSidebarResize}
@@ -953,12 +1009,9 @@
                 {/each}
 
                 <main class="main-content" data-part="content">
-                        <div
-                                class="background-overlay"
-                                data-part="background-overlay"
-                        ></div>
 
-                        <div class="instance-surface" inert={showProfileView}>
+
+                        <div class="instance-surface">
                         {#if selectedInstance}
                                 <div class="view-pane" in:windowSlide={{ edge: "right", distance: 24, fade: true }} out:windowSlide={{ edge: "left", distance: 24, fade: true }}>
                                         <InstanceView {selectedInstance} onopenlibrary={showLibrary} />
@@ -977,27 +1030,17 @@
                                 </div>
                         {/if}
                         </div>
-
-                        {#if showProfileView}
-                                <div
-                                        class="profile-surface"
-                                        in:windowSlide
-                                        out:windowSlide
-                                >
-                                        {#if ProfileView}
-                                                <ProfileView open={showProfileView} onclose={() => (showProfileView = false)} />
-                                        {:else}
-                                                <ProfileViewSkeleton />
-                                        {/if}
-                                </div>
-                        {/if}
                 </main>
         </div>
+
+        {#if ProfileView}
+                <ProfileView open={showProfileView} onclose={() => (showProfileView = false)} />
+        {/if}
 
         <SidebarContextMenu bind:this={instanceMenu} onedit={editInstance} ondelete={requestDelete} onpin={setMenuPin} />
         <DeleteInstanceModal bind:open={deleteOpen} instanceName={deleteTarget?.name ?? ""} onconfirm={confirmDelete} />
 
-        <Drawer bind:open={quickMenuOpen} direction="right">
+        <Drawer bind:open={quickMenuOpen} direction={horizontalDock ? (navAlign === "start" ? "left" : "right") : dock}>
                 {#if SettingsComponent}
                         <SettingsComponent onclose={() => (quickMenuOpen = false)} />
                 {:else}
@@ -1018,12 +1061,10 @@
                 </Drawer>
         {/if}
 
-        {#if VersionDownloaderComponent}
-                <VersionDownloaderComponent bind:open={versionDownloaderOpen} />
-        {/if}
+
 
         {#if dropOpen}
-                <ModalBase bind:open={dropOpen} title={t("mrpackExport.importTitle")} width="620px" scrollBody closeDisabled={dropBusy}>
+                <ModalBase bind:open={dropOpen} title={t("mrpackExport.importTitle")} width="680px" focusOnOpen scrollBody closeDisabled={dropBusy}>
                         {#key dropPath}
                                 <InstanceImportStep initialPath={dropPath} bind:loading={dropBusy} onImported={() => (dropOpen = false)} />
                         {/key}
@@ -1032,6 +1073,7 @@
 
         {#if CreateInstanceModal}
                 <CreateInstanceModal
+                        bind:this={createDialog}
                         bind:open={openCreateModal}
                         oninstallstarted={(name) => (pendingModpackName = name)}
                         oninstallfailed={(name) => {
@@ -1085,14 +1127,6 @@
                 min-width: 0;
         }
 
-        .profile-surface {
-                position: absolute;
-                inset: 0;
-                z-index: 40;
-                background: var(--bg-main);
-        }
-
-        /* The instance tabs and profile own their scrolling, not the shell. */
         .main-content {
                 overflow: clip;
         }
@@ -1165,7 +1199,18 @@
         .sidebar-container.grabbed {
                 translate: var(--panel-drag-x) var(--panel-drag-y);
                 transition: none;
-                opacity: 0.9;
+                transform-origin: center;
+                border-radius: 18px;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+                :global(html:not([data-reduce-motion])) .sidebar-container.grabbed {
+                        scale: .96;
+                        transition: scale 160ms ease-out, translate 55ms ease-out;
+                }
+                :global(html:not([data-reduce-motion])) .sidebar-container.grabbed.snapped {
+                        scale: 1;
+                        transition: none;
+                }
         }
         /* Keep the same edge as the drag origin, but give its flex space back to the content. */
         .sidebar-container.grabbed:not(.floating-sidebar) { position: absolute; }
@@ -1238,7 +1283,8 @@
         }
         .sidebar-container:global([data-sidebar-placing]) { transition: none; }
 
-        .app-container { position: relative; }
+        .app-container { position: relative; overflow: clip; }
+        .background-overlay { pointer-events: none; }
         .app-container.moving-panel { overflow: clip; }
         .floating-navigation .floating-sidebar {
                 position: absolute;
@@ -1277,6 +1323,12 @@
         .dock-right .floating-sidebar { right: 10px; }
         .dock-top .floating-sidebar { top: 10px; }
         .dock-bottom .floating-sidebar { bottom: 10px; }
+        .floating-sidebar .sidebar-resize-handle::after {
+                height: 26px;
+                width: 4px;
+                background: var(--text-muted);
+                opacity: 1;
+        }
         .float-length-handle {
                 position: absolute;
                 z-index: 20;
@@ -1371,6 +1423,10 @@
         .dock-preview.right .dock-bar { inset: 6px 6px 6px auto; height: auto; width: 4px; }
         .dock-preview.bottom .dock-bar { top: auto; bottom: 6px; }
 
+        .dock-preview:not(.center).active {
+                background: transparent;
+                box-shadow: none;
+        }
         .dock-preview.active {
                 opacity: 1;
                 border-color: var(--accent);

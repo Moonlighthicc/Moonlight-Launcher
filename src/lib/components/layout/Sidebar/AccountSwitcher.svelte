@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AccountSearch from "$lib/components/profiles/AccountSearch.svelte";
 	import { launcherStore } from "$lib/state/state.svelte";
 	import { t } from "$lib/i18n";
 	import { switchUser } from "$lib/api/cubicApi";
@@ -24,7 +25,7 @@
 		onclose: () => void;
 	} = $props();
 
-	const WIDTH = 230;
+	const WIDTH = 268;
 
 	// Render the popup at document.body level, like the launcher's Select menus.
 	// This keeps it outside transformed/overflow-clipped sidebar containers, so
@@ -49,7 +50,7 @@
 		const vh = window.innerHeight;
 		if (rect.dock) {
 			const width = Math.min(WIDTH, vw - 2 * POPOVER_MARGIN);
-			const maxHeight = Math.min(vh / 2, 320);
+			const maxHeight = Math.min(vh / 2, 360);
 			const position = sidebarPopover(rect, { width: vw, height: vh },
 				{ width, height: maxHeight, maxHeight }, { side: "none", up: placement === "up", alignRight: false });
 			style = `${sidebarPopoverStyle(position)};width:${width}px`;
@@ -69,7 +70,7 @@
 		}
 	}
 	$effect(() => {
-		if (!open) return;
+		if (!open) { query = ""; return; }
 		positionMenu();
 		window.addEventListener("resize", positionMenu);
 		return () => window.removeEventListener("resize", positionMenu);
@@ -117,6 +118,11 @@
 					? "left"
 					: "right",
 	);
+	let query = $state("");
+	const term = $derived(query.trim().toLowerCase());
+	const matches = $derived(users
+		.map((user, i) => ({ user, i }))
+		.filter(({ user }) => user.username.toLowerCase().includes(term)));
 </script>
 
 <svelte:window
@@ -148,10 +154,12 @@
 	in:windowSlide={{ edge: offset, distance: 12, fade: true }}
 	out:windowSlide={{ edge: offset, distance: 12, fade: true }}
 	style={style}
-	role="menu"
+	role="group"
 	aria-label={t("userMenu.switchAccount")}
 >
-	{#each users as user, i (i)}
+	<AccountSearch bind:query />
+	<div class="results" role="menu" aria-label={t("userMenu.switchAccount")}>
+	{#each matches as { user, i } (i)}
 		<button
 			type="button"
 			class="row"
@@ -174,7 +182,10 @@
 			</span>
 			{#if i === activeIdx}<span class="dot" aria-hidden="true"></span>{/if}
 		</button>
+	{:else}
+		<p>{t("userMenu.noAccountsFound")}</p>
 	{/each}
+	</div>
 </div>
 {/if}
 
@@ -183,19 +194,28 @@
 	.switcher {
 		position: fixed;
 		z-index: 1000;
-		width: 230px;
-		max-height: min(50vh, 320px);
-		overflow-y: auto;
+		width: 268px;
+		max-height: min(50vh, 360px);
+		overflow: hidden;
+		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
-		padding: 4px;
-		background: var(--bg-sidebar);
+		gap: 6px;
+		padding: 8px;
+		background: color-mix(in srgb, var(--bg-sidebar) 84%, transparent);
+		backdrop-filter: blur(var(--backdrop-blur-dropdown, 4px)) saturate(135%);
 		border: 1px solid var(--border);
-		border-radius: var(--border-radius-sm);
+		border-radius: var(--border-radius);
 		box-shadow: var(--shadow-sm);
 	}
+	.results {
+		display: grid;
+		gap: 3px;
+		overflow-y: auto;
+	}
+	p { text-align: center; font-size: 0.82rem; color: var(--text-muted); }
 	.row {
+		min-width: 0;
 		display: flex;
 		align-items: center;
 		gap: 10px;
@@ -223,10 +243,10 @@
 	}
 	.ava {
 		/* Keep the avatar a fixed square: the popup row must never stretch it. */
-		flex: 0 0 24px;
-		width: 24px;
-		min-width: 24px;
-		height: 24px;
+		flex: 0 0 30px;
+		width: 30px;
+		min-width: 30px;
+		height: 30px;
 		aspect-ratio: 1 / 1;
 		display: block;
 		box-sizing: border-box;

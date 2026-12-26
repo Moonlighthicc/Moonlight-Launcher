@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ChevronDownIcon from "$lib/icons/ChevronDownIcon.svelte";
 	import { onMount, untrack } from "svelte";
 	import { ask } from "@tauri-apps/plugin-dialog";
 	import { invoke } from "@tauri-apps/api/core";
@@ -33,10 +34,10 @@
 		downloads,
 		trackConnecting,
 	} from "$lib/state/downloadQueueState.svelte";
+	import { scheduleSettingsSave } from "$lib/api/launcherService";
 	import { launcherStore } from "$lib/state/state.svelte";
 	import { t } from "$lib/i18n";
 	import Select from "../Select.svelte";
-	import ModalBase from "../ModalBase.svelte";
 	import VirtualList from "../VirtualList.svelte";
 	import VersionDownloaderTabs from "./VersionDownloaderTabs.svelte";
 	import Icon from "$lib/icons/Icon.svelte";
@@ -51,7 +52,10 @@
 		type GroupedLoaderVersions,
 	} from "./versionCatalog";
 
-	let { open = $bindable(false) }: { open: boolean } = $props();
+	let { chosenId = $bindable(""), onchoose }: {
+        chosenId: string;
+        onchoose: (loader: string, game: string, version: string) => void;
+    } = $props();
 	const id = $props.id();
 	const LOADERS = [
 		{ value: "vanilla", label: "Vanilla", iconName: "brand:vanilla" },
@@ -80,10 +84,13 @@
 	let sourceError = $state<string | null>(null);
 	let deleteError = $state("");
 	let search = $state("");
+	let typeMenu: HTMLDetailsElement | undefined;
+	let showStable = $state(true);
+	function saveTypes() {
+		void scheduleSettingsSave().catch((error) => console.error(error));
+	}
 	let onlyInstalled = $state(false);
-	$effect(() => {
-		if (!open) onlyInstalled = false;
-	});
+	
 	const deleting = new SvelteSet<string>();
 	const localVersions = $derived((versionsState.rawVersions ?? []).map(installedVersionInfo).filter((v) => v.loader === loaderTab));
 	const showUnstable = $derived(launcherStore.settings.show_unstable_loaders);
@@ -134,6 +141,7 @@
 	}
 
 	async function switchTab(tab: string, preferredMc = "", refresh = false) {
+        if (tab !== loaderTab) chosenId = "";
 		if (tab === loaderTab && !refresh) return;
 		if (loaderTab !== tab) search = "";
 		loaderTab = tab;
@@ -351,7 +359,8 @@
 				okLabel: t("versionDownloader.deleteVersion"), cancelLabel: t("common.cancel"),
 			}))) return;
 			await invoke("delete_installed_version", { versionId: item.id });
-			await loadInstalledVersions(true);
+			if (chosenId === item.id) chosenId = "";
+            await loadInstalledVersions(true);
 		} catch (error) {
 			deleteError = formatSourceError(error);
 		} finally {
@@ -368,13 +377,6 @@
 	const catalogItems = $derived.by((): CatalogItem[] => {
 		if (loaderTab === "vanilla") {
 			return (vanillaCache ?? [])
-				.filter((v) => {
-					if (!showSnapshots && v.type === "snapshot") return false;
-					return (
-						launcherStore.settings.show_alpha ||
-						(v.type !== "old_alpha" && v.type !== "old_beta")
-					);
-				})
 				.map((v) => {
 					const subtitle = new Date(
 						v.releaseTime,
@@ -406,6 +408,7 @@
 				),
 			}));
 	});
+	const vanillaTypes = $derived(new Map((vanillaCache ?? []).map(v => [v.id, v.type] as const)));
 	const visibleItems = $derived.by(() => {
 		const remote = new Map(catalogItems.map((item) => [item.id, item]));
 		const items = onlyInstalled ? new Map<string, CatalogItem>() : remote;
@@ -418,12 +421,22 @@
 				searchText: `${title} ${subtitle}`.toLowerCase(),
 			});
 		}
-		return [...items.values()];
+		const list = [...items.values()];
+		if (loaderTab !== "vanilla") return list;
+		return list.filter((item) => {
+			const type = vanillaTypes.get(item.id);
+			if (type === "snapshot") return showSnapshots;
+			if (type === "old_alpha" || type === "old_beta") return launcherStore.settings.show_alpha;
+			return showStable;
+		});
 	});
 	const filteredItems = $derived(
 		visibleItems.filter((item) => item.searchText.includes(normalizedSearch)),
 	);
-	const installedVersions = $derived(
+	$effect(() => {
+        if (chosenId && !loading && !filteredItems.some(item => item.id === chosenId)) chosenId = "";
+    });
+    const installedVersions = $derived(
 		new Set(versionsState.rawVersions ?? []),
 	);
 	const installedCount = $derived(
@@ -439,9 +452,86 @@
 	});
 </script>
 
-<ModalBase bind:open title={t("versionDownloader.title")} width="800px">
-	{#snippet headerActions()}
-		<button
+<svelte:window onpointerdown={(e) => {
+	if (typeMenu?.open && !typeMenu.contains(e.target as Node)) typeMenu.open = false;
+}} />
+
+<div class="version-catalog">
+
+		<div class="catalog-panel">
+			<div class="catalog-filters">
+						<div
+							class="mc-filter"
+							role="group"
+							aria-labelledby={`${id}-mc-label`}
+						>
+							<span class="filter-label" id={`${id}-mc-label`}
+								>Minecraft</span
+							>
+						{#if loaderTab !== "vanilla"}
+							<Select searchable
+								bind:value={selectedMcVersion}
+								options={mcVersionOptions}
+								placeholder={t(
+									"createInstance.selectMcVersion",
+								)}
+								loading={!onlyInstalled && loadingMinecraft}
+								loadingPlaceholder={t("createInstance.loading")}
+								disabled={(!onlyInstalled && loadingMinecraft) ||
+									!mcVersions.length}
+							/>
+						{:else}
+					<details class="version-types" bind:this={typeMenu} onfocusout={(e) => {
+						if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false;
+					}} onkeydown={(e) => {
+						if (e.key === "Escape" && e.currentTarget.open) {
+							e.stopPropagation();
+							e.currentTarget.open = false;
+							e.currentTarget.querySelector("summary")?.focus();
+						}
+					}}>
+						<summary>
+							{t("versionDownloader.versionTypes")}
+							<ChevronDownIcon size={16} />
+						</summary>
+						<div>
+							<label><input type="checkbox" bind:checked={showStable} />{t("versionDownloader.stableVersions")}</label>
+							<label><input type="checkbox" bind:checked={launcherStore.settings.show_snapshots} onchange={saveTypes} />{t("versionDownloader.snapshots")}</label>
+							<label><input type="checkbox" bind:checked={launcherStore.settings.show_alpha} onchange={saveTypes} />{t("versionDownloader.oldVersions")}</label>
+						</div>
+					</details>
+						{/if}
+						</div>
+				<VersionDownloaderTabs
+					{loaderTab}
+					{LOADERS}
+					onswitch={switchTab}
+					idPrefix={id}
+					panelId={`${id}-panel`}
+				/>
+				<label class="installed-filter" for={`${id}-installed`}>
+					<ToggleSwitch id={`${id}-installed`} bind:checked={onlyInstalled} />
+					{t("versionDownloader.onlyInstalled")}
+				</label>
+
+					</div>
+            <div class="filter-row">
+					<label class="search-filter">
+						<span class="filter-label"
+							>{t("versionDownloader.searchLabel")}</span
+						>
+						<span class="search-field">
+							<Icon name="ui:search" size={16} />
+							<input
+								type="search" aria-label={t("versionDownloader.searchLabel")}
+								bind:value={search}
+								placeholder={t(
+									"versionDownloader.searchPlaceholder",
+								)}
+							/>
+						</span>
+					</label>
+                <button
 			type="button"
 			class="refresh-btn"
 			onclick={refreshCurrentSource}
@@ -453,77 +543,7 @@
 				><Icon name="ui:refresh" size={17} /></span
 			>
 		</button>
-	{/snippet}
-	<div class="version-catalog">
-		<VersionDownloaderTabs
-			{loaderTab}
-			{LOADERS}
-			onswitch={switchTab}
-			idPrefix={id}
-			panelId={`${id}-panel`}
-		/>
-		<div
-			class="catalog-panel"
-			id={`${id}-panel`}
-			role="tabpanel"
-			aria-labelledby={`${id}-${loaderTab}`}
-			tabindex="0"
-		>
-			<div class="source-heading">
-				<div class="source-icon">
-					<Icon name={activeLoader.iconName} size={38} />
-				</div>
-				<div>
-					<h2>{activeLoader.label}</h2>
-					<p>{t(`versionDownloader.descriptions.${loaderTab}`)}</p>
-				</div>
-			</div>
-
-			<div class="catalog-filters">
-				<label class="installed-filter" for={`${id}-installed`}>
-					<ToggleSwitch id={`${id}-installed`} bind:checked={onlyInstalled} />
-					{t("versionDownloader.onlyInstalled")}
-				</label>
-				<div class="filter-row">
-					{#if loaderTab !== "vanilla"}
-						<div
-							class="mc-filter"
-							role="group"
-							aria-labelledby={`${id}-mc-label`}
-						>
-							<span class="filter-label" id={`${id}-mc-label`}
-								>Minecraft</span
-							>
-							<Select
-								bind:value={selectedMcVersion}
-								options={mcVersionOptions}
-								placeholder={t(
-									"createInstance.selectMcVersion",
-								)}
-								loading={!onlyInstalled && loadingMinecraft}
-								loadingPlaceholder={t("createInstance.loading")}
-								disabled={(!onlyInstalled && loadingMinecraft) ||
-									!mcVersions.length}
-							/>
-						</div>
-					{/if}
-					<label class="search-filter">
-						<span class="filter-label"
-							>{t("versionDownloader.searchLabel")}</span
-						>
-						<span class="search-field">
-							<Icon name="ui:search" size={16} />
-							<input
-								type="search"
-								bind:value={search}
-								placeholder={t(
-									"versionDownloader.searchPlaceholder",
-								)}
-							/>
-						</span>
-					</label>
-				</div>
-			</div>
+	</div>
 
 			{#if deleteError}<p class="error-detail" role="alert">{deleteError}</p>{/if}
 			<div class="results-heading" aria-live="polite">
@@ -536,7 +556,7 @@
 				{/if}
 			</div>
 
-			<div class="catalog-results" aria-busy={loading}>
+			<div class="catalog-results" aria-busy={loading} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${loaderTab}`} tabindex="0">
 				{#if sourceError && !onlyInstalled && !filteredItems.length}
 					<div class="empty-state" role="alert">
 						<Icon name="ui:error" size={30} />
@@ -568,7 +588,7 @@
 							>{/if}
 					</div>
 				{:else}
-					{#key `${loaderTab}:${selectedMcVersion}:${onlyInstalled}:${normalizedSearch}:${showSnapshots}:${showUnstable}:${launcherStore.settings.show_alpha}`}
+					{#key `${loaderTab}:${selectedMcVersion}:${onlyInstalled}:${normalizedSearch}:${showStable}:${showSnapshots}:${showUnstable}:${launcherStore.settings.show_alpha}`}
 						<VirtualList
 							items={filteredItems}
 							itemHeight={78}
@@ -583,7 +603,17 @@
 									item.id,
 								)}
 								{@const downloading = isDownloading(downloadId(item))}
-								<div class="version-row" class:installed>
+								<div class="version-row" class:installed class:chosen={chosenId === item.id}>
+                                    <button type="button" class="pick-version" aria-pressed={chosenId === item.id}
+                                        aria-label={activeLoader.label + " " + item.title + " " + item.subtitle}
+                                        onclick={() => {
+                                            const local = installedVersionInfo(item.id);
+                                            chosenId = item.id;
+                                            onchoose(loaderTab, item.loader?.game_version ?? local.game,
+                                                loaderTab === "vanilla" ? "" : item.loader?.display_version ?? local.version);
+                                        }}>
+                                        {#if chosenId === item.id}<Icon name="ui:check-circle" size={17} />{/if}
+                                    </button>
 									<div class="row-icon">
 										<Icon
 											name={activeLoader.iconName}
@@ -650,16 +680,48 @@
 					{/key}
 				{/if}
 			</div>
-			<div class="catalog-footer">
-				<Icon name="instance:check-square" size={15} /><span
-					>{t("versionDownloader.installHint")}</span
-				>
 			</div>
-		</div>
-	</div>
-</ModalBase>
+</div>
 
 <style>
+	.version-types { position: relative; font-size: var(--font-size-control); }
+	.version-types summary, .version-types div {
+		border: var(--border-width) solid var(--border);
+		border-radius: var(--border-radius-sm);
+		color: var(--text-primary);
+	}
+	.version-types summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		list-style: none;
+		cursor: pointer;
+		padding: var(--select-padding, var(--control-padding));
+		background: var(--surface-selected);
+	}
+	.version-types summary::-webkit-details-marker { display: none; }
+	.version-types summary:hover { background: var(--surface-active); border-color: var(--border-hover); }
+	.version-types[open] summary { background: var(--surface-active); border-color: var(--border-focus); }
+	.version-types[open] summary :global(svg) { transform: rotate(180deg); }
+	.version-types div {
+		position: absolute;
+		inset: calc(100% + 4px) 0 auto;
+		z-index: 10;
+		padding: var(--select-menu-padding, 6px);
+		background: var(--surface-dropdown);
+		backdrop-filter: blur(var(--backdrop-blur-dropdown, 4px));
+		box-shadow: var(--shadow-sm);
+	}
+	.version-types label {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 7px 8px;
+		border-radius: var(--border-radius-sm);
+		cursor: pointer;
+	}
+	.version-types label:hover { background: var(--surface-hover); }
+	.version-types input { accent-color: var(--accent); margin: 0; }
 	.installed-filter {
 		display: flex;
 		align-items: center;
@@ -682,7 +744,7 @@
 		min-height: 0;
 		gap: 18px;
 	}
-	.catalog-panel:focus-visible {
+	.catalog-results:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 4px;
 		border-radius: var(--border-radius-sm);
@@ -709,35 +771,6 @@
 	}
 	.refresh-btn > span {
 		display: flex;
-	}
-	.source-heading {
-		display: flex;
-		align-items: center;
-		gap: 16px;
-		flex-shrink: 0;
-	}
-	.source-icon {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 64px;
-		height: 64px;
-		flex-shrink: 0;
-		background: var(--bg-card);
-		border: 1px solid var(--border);
-		border-radius: 16px;
-	}
-	h2 {
-		margin: 0 0 5px;
-		color: var(--text-primary);
-		font-size: 1.3rem;
-		font-weight: 700;
-	}
-	.source-heading p {
-		margin: 0;
-		color: var(--text-muted);
-		font-size: 0.8rem;
-		line-height: 1.5;
 	}
 	.catalog-filters {
 		display: flex;
@@ -981,16 +1014,6 @@
 		color: var(--color-error, #ef4444);
 	}
 	.delete-btn:disabled { opacity: 0.5; cursor: default; }
-	.catalog-footer {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 8px;
-		flex-shrink: 0;
-		color: var(--text-muted);
-		font-size: 0.7rem;
-		line-height: 1.4;
-	}
 	.spin {
 		animation: spin 0.8s linear infinite;
 	}
@@ -1015,20 +1038,6 @@
 		}
 		.catalog-panel {
 			gap: 12px;
-		}
-		.source-icon {
-			width: 50px;
-			height: 50px;
-			border-radius: 12px;
-		}
-		.source-heading {
-			gap: 12px;
-		}
-		h2 {
-			font-size: 1.1rem;
-		}
-		.source-heading p {
-			font-size: 0.72rem;
 		}
 		.catalog-filters {
 			padding: 12px;
@@ -1056,9 +1065,6 @@
 		.download-btn {
 			padding: 8px;
 		}
-		.catalog-footer {
-			font-size: 0.65rem;
-		}
 	}
 	@media (max-width: 380px) {
 		.filter-row {
@@ -1069,4 +1075,44 @@
 			width: 100%;
 		}
 	}
+
+    .version-catalog { height: clamp(330px, 55vh, 570px); gap: 12px; }
+    .catalog-panel {
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr);
+        gap: 10px 16px;
+    }
+    .catalog-filters {
+        grid-column: 1;
+        grid-row: 1 / -1;
+        min-width: 0;
+        overflow: auto;
+        padding: 14px;
+        border-radius: 12px;
+        background: var(--launcher-veil);
+    }
+    .catalog-filters .mc-filter { width: 100%; }
+    .filter-row, .results-heading, .catalog-results { grid-column: 2; min-width: 0; }
+    .filter-row { align-items: center; gap: 8px; }
+    .search-filter .filter-label { display: none; }
+    .search-field { border-radius: 10px; background: var(--bg-input); }
+    .catalog-panel > .error-detail { grid-column: 2; grid-row: 2; margin: 0; }
+    .error-detail + .results-heading { visibility: hidden; }
+    .catalog-results { grid-row: 3; border-radius: 12px; }
+    .version-row { position: relative; padding-inline-start: 38px; gap: 9px; }
+    .version-row.chosen { background: var(--launcher-selected); box-shadow: inset 3px 0 var(--accent); }
+    .pick-version {
+        position: absolute; inset: 0; display: flex; align-items: center;
+        padding: 0 11px; background: transparent; color: var(--accent);
+        border: 0; cursor: pointer;
+    }
+    .pick-version:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .version-row button:not(.pick-version) { position: relative; z-index: 1; }
+    @media (max-width: 760px) {
+        .catalog-panel { display: flex; flex-direction: column; gap: 6px; }
+        .catalog-filters { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 6px; gap: 6px; }
+        .catalog-filters .mc-filter { flex: 1; min-width: 120px; }
+        .version-row { gap: 6px; padding-inline-end: 6px; }
+    }
 </style>

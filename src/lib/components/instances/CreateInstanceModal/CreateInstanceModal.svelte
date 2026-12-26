@@ -31,7 +31,7 @@
 	import Loading from "$lib/icons/Loading.svelte";
 	import { getLoaderLogo } from "$lib/icons/logos";
 	import IconPicker from "./IconPicker.svelte";
-	import VersionSelectorStep from "./VersionSelectorStep.svelte";
+	import VersionCatalog from "../../layout/VersionDownloader/VersionDownloader.svelte";
 	import { instanceVersionId } from "./availableVersions";
 	import ModrinthModpackBrowser from "./ModrinthModpackBrowser.svelte";
 	import CurseForgeModpackBrowser from "./CurseForgeModpackBrowser.svelte";
@@ -62,7 +62,7 @@
 	let tab = $state<Tab>("manual");
 	type CreationMode = "choose" | "manual" | "pack" | "instance" | "migration";
 	let mode = $state<CreationMode>("choose");
-	let versionLoading = $state(false);
+	let chosenId = $state("");
 	let creatingVersion = $state("");
 	const createProgress = $derived(downloads.get(creatingVersion));
 	const reducedMotion = new MediaQuery("(prefers-reduced-motion: reduce)");
@@ -92,12 +92,12 @@
 	let selectedMcVersion = $state("");
 	let selectedLoaderVersion = $state("");
 
-	const finalVersionId = $derived(instanceVersionId(selectedLoader, selectedMcVersion, selectedLoaderVersion));
+	
 	const loaderNames: Record<string, string> = {
 		vanilla: "Minecraft", fabric: "Fabric", forge: "Forge", neoforge: "NeoForge",
 		quilt: "Quilt", optifine: "OptiFine", neo: "NeoForge",
 	};
-	const generatedName = $derived(selectedMcVersion ? [
+	const generatedName = $derived(chosenId && selectedMcVersion ? [
 		loaderNames[selectedLoader] ?? selectedLoader,
 		selectedMcVersion,
 		selectedLoader === "vanilla" ? "" : selectedLoaderVersion,
@@ -109,7 +109,15 @@
 	let curseForgeBrowser = $state<ReturnType<typeof CurseForgeModpackBrowser>>();
 	let error = $state<string | null>(null);
 
+	export function acceptArchive(path: string) {
+		if (!open || mode !== "instance") return false;
+		if (!loading) instanceZipPath = path;
+		return true;
+	}
+
 	function chooseMethod() {
+		instanceZipPath = null;
+		mrpackPath = null;
 		mode = "choose";
 		error = null;
 	}
@@ -166,15 +174,15 @@
 	}
 
 	async function handleManualCreate() {
-		if (loading || versionLoading) return;
+		if (loading) return;
 		if (!validateName()) return;
-		if (!finalVersionId) {
+		if (!chosenId) {
 			error = t("createInstance.noVersionsErr");
 			return;
 		}
 		loading = true;
 		error = null;
-		const id = finalVersionId;
+		const id = chosenId;
 		const instanceName = creationName.trim();
 		const icon = selectedIcon ?? getLoaderLogo(selectedLoader);
 		const customIcon = selectedIcon === customIconPath ? customIconPath : null;
@@ -253,6 +261,7 @@
 		name = "";
 		manualName = null;
 		selectedLoader = "vanilla";
+		chosenId = "";
 		selectedMcVersion = "";
 		selectedLoaderVersion = "";
 		selectedIcon = null;
@@ -293,22 +302,17 @@
 
 {#snippet manualFooter()}
 	<div class="footer-actions">
-		<button
-			type="button"
-			class="btn-secondary"
-			onclick={close}
-			disabled={loading && !creatingVersion}
-		>
-			{creatingVersion ? t("createInstance.hideDownload") : t("createInstance.cancel")}
-		</button>
+        {#if creatingVersion}
+            <button type="button" class="btn-secondary" onclick={close}>{t("createInstance.hideDownload")}</button>
+        {/if}
 		<button
 			type="button"
 			class="btn-primary"
 			onclick={handleManualCreate}
 			disabled={loading ||
-				versionLoading ||
+				
 				!creationName.trim() ||
-				!finalVersionId}
+				!chosenId}
 		>
 			{#if loading}<Loading size={16} />{:else}<Icon name="nav:create" size={16} />{/if}
 			{creatingVersion
@@ -323,10 +327,10 @@
 <ModalBase
 	bind:open
 	animateResize
-	scrollBody={mode === "manual" || mode === "instance"}
+	scrollBody={mode === "pack" || mode === "manual" || mode === "instance"}
 	showScrollToTop={mode === "pack" && (tab === "modrinth" || tab === "curseforge")}
 	title={t("createInstance.title")}
-	width={mode === "pack" || mode === "manual" || mode === "instance" ? "800px" : "700px"}
+	width={mode === "pack" || mode === "manual" ? "1040px" : mode === "instance" ? "800px" : "700px"}
 	closeDisabled={loading && !creatingVersion}
 	onescape={() => !creatingVersion && goBackOnEscape()}
 	onclose={close}
@@ -438,7 +442,7 @@
 			</button>
 		</div>
 	{:else}
-		{#if mode === "pack"}
+		{#snippet sources()}
 			<div class="tab-bar" role="tablist" in:fade|global={{ duration: contentDuration }}>
 				{#each TABS as tabItem (tabItem.id)}
 					<button
@@ -455,7 +459,7 @@
 					</button>
 				{/each}
 			</div>
-		{/if}
+		{/snippet}
 
 		{#key `${mode}:${tab}`}
 			<div
@@ -473,6 +477,7 @@
 					<LauncherMigrationStep onImported={reset} />
 				{:else if tab === "modrinth"}
 					<ModrinthModpackBrowser
+						{sources}
 						bind:this={modrinthBrowser}
 						onInstallStarted={handleModpackInstallStarted}
 						onInstallFailed={handleModpackInstallFailed}
@@ -480,6 +485,7 @@
 					/>
 				{:else if tab === "curseforge"}
 					<CurseForgeModpackBrowser
+						{sources}
 						bind:this={curseForgeBrowser}
 						onInstallStarted={handleModpackInstallStarted}
 						onInstallFailed={handleModpackInstallFailed}
@@ -524,17 +530,14 @@
 								{/if}
 							</div>
 						</div>
-						<VersionSelectorStep
-							includeAvailable
-							showInstalledFilter
-							onDownload={(loader, mc, build) => void enqueueVersion(loader, mc, build)}
-							{pendingDownloads}
-							downloadDisabled={loading}
-							bind:loading={versionLoading}
-							bind:selectedLoader
-							bind:selectedMcVersion
-							bind:selectedLoaderVersion
-						/>
+						<VersionCatalog bind:chosenId
+                            onchoose={(loader, mc, build) => {
+                                selectedLoader = loader;
+                                selectedMcVersion = mc;
+                                selectedLoaderVersion = build;
+                                nameMsg = null;
+                            }}
+                        />
 					</div>
 				{/if}
 			</div>
@@ -707,8 +710,17 @@
 		font-weight: 500;
 	}
 
+	:global(.modal.scroll-body .modal-body:has(.pack-catalog)) {
+		overflow: hidden;
+		padding-right: 0;
+	}
+	.step-content:has(:global(.pack-catalog)) {
+		min-height: 0;
+		height: min(620px, 72vh);
+	}
 	.tab-bar {
 		display: flex;
+		flex-direction: column;
 		gap: 4px;
 		padding: 4px;
 		border: 1px solid var(--border);
@@ -718,10 +730,11 @@
 
 	.tab-btn {
 		flex: 1;
+		justify-content: flex-start;
 		min-width: 0;
 		display: inline-flex;
 		align-items: center;
-		justify-content: center;
+		
 		gap: 6px;
 		padding: 8px;
 		border: 1px solid transparent;
@@ -758,7 +771,7 @@
 	.create-layout {
 		display: flex;
 		flex-direction: column;
-		gap: 20px;
+		gap: 12px;
 	}
 
 	.manual-content {

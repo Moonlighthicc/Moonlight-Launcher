@@ -68,7 +68,7 @@
 </script>
 
 	{#if provider === "offline"}
-		<ModalBase bind:open title={t("userMenu.accountSetup.offline")} focusOnOpen onclosed={onclose}>
+		<ModalBase bind:open closeDisabled={saving} title={t("userMenu.accountSetup.offline")} focusOnOpen onclosed={onclose}>
 			<form
 				class="offline-form"
 				onsubmit={(event) => {

@@ -115,7 +115,7 @@
 		transition: background .15s ease;
 	}
 
-	.user-profile:is(:hover, :focus-within) {
+	.user-profile:is(:hover, :focus-visible, :has(:focus-visible)) {
 		background: var(--launcher-hover-overlay);
 		border-color: var(--launcher-hover-border);
 	}
@@ -135,33 +135,15 @@
 		font-weight: 600;
 	}
 
-	.user-type {
-		position: absolute;
-		inset: 0;
-		transform: translateY(100%);
-		opacity: 0;
-		color: color-mix(in srgb, var(--accent) 85%, black);
-	}
-
 	.user-name,
 	.user-type {
 		display: block;
-		transition: transform 0.2s ease, opacity 0.2s ease;
 	}
 
-	.user-profile:is(:hover, :focus-visible):not(:has(.user-switch:hover)) .user-name {
-		transform: translateY(-100%);
-		opacity: 0;
-	}
-
-	.user-profile:is(:hover, :focus-visible):not(:has(.user-switch:hover)) .user-type {
-		transform: translateY(0);
-		opacity: 1;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.user-name,
-		.user-type { transition: none; }
+	.user-type {
+		font-size: .7rem;
+		font-weight: 500;
+		color: var(--text-secondary);
 	}
 
 	.user-switch {

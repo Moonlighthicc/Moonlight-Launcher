@@ -869,6 +869,8 @@
       "offline": "Offline",
       "authinject": "Authinject"
     },
+    "searchAccounts": "Search accounts",
+    "noAccountsFound": "No accounts found",
     "switchAccount": "Quick account switch",
     "accountSetup": {
       "title": "Add account",
@@ -1609,6 +1611,10 @@
     "GENERIC": "An unexpected error occurred: {error}"
   },
   "versionDownloader": {
+    "versionTypes": "Version types",
+    "stableVersions": "Stable versions",
+    "snapshots": "Snapshots",
+    "oldVersions": "Old versions",
     "onlyInstalled": "Only installed",
     "deleteVersion": "Delete version",
     "deleteConfirm": "Delete {version} from the launcher? Instances that need this version may have to download it again.",

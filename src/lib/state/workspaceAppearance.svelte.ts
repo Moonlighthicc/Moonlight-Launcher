@@ -19,6 +19,7 @@ interface WorkspaceAppearance {
 	edge: SidebarDock;
 	offset: number;
 	size: (typeof floatingSizes)[number];
+	verticalWidth: number;
 	verticalLength: number;
 	horizontalLength: number;
 	libraryView: (typeof libraryViews)[number];
@@ -35,6 +36,7 @@ const defaults: WorkspaceAppearance = {
 	edge: "left",
 	offset: 0.5,
 	size: "medium",
+	verticalWidth: 70,
 	verticalLength: 76,
 	horizontalLength: 88,
 	libraryView: "covers",
@@ -61,6 +63,7 @@ function load(): WorkspaceAppearance {
 			edge: choice(floatingEdges, saved?.edge, defaults.edge),
 			offset: Number.isFinite(saved?.offset) ? Math.min(1, Math.max(0, saved.offset)) : defaults.offset,
 			size: choice(floatingSizes, saved?.size, defaults.size),
+			verticalWidth: Number.isFinite(saved?.verticalWidth) ? Math.min(100, Math.max(70, saved.verticalWidth)) : defaults.verticalWidth,
 			verticalLength: lengthPreference(saved?.verticalLength, defaults.verticalLength),
 			horizontalLength: lengthPreference(saved?.horizontalLength, defaults.horizontalLength),
 			libraryView: choice(libraryViews, saved?.libraryView, defaults.libraryView),

@@ -364,7 +364,7 @@
 	</div>
 
 	<div class="linked-selects">
-		<Select
+		<Select searchable
 			bind:value={selectedMcVersion}
 			options={mcVersionOptions}
 			placeholder={mcPlaceholder}
@@ -373,7 +373,7 @@
 			disabled={loadingMc || mcVersionOptions.length === 0}
 		/>
 
-		<Select
+		<Select searchable
 			bind:value={selectedLoaderVersion}
 			options={loaderVersionOptions}
 			placeholder={selectedLoader === "vanilla"

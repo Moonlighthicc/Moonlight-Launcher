@@ -295,8 +295,7 @@
 				name="instance:multiplayer"
 				fallbackName="instance:servers"
 				size={22}
-			/>{t("servers.title")}
-			<span>{list.servers.length}</span>
+			/><span>{filtered.length} / {list.servers.length}</span>
 		</h2>
 		<div class="actions">
 			<button
@@ -320,9 +319,20 @@
 			type="search"
 			bind:value={search}
 			oninput={() => (page = 0)}
+			onkeydown={(event) => {
+				if (event.key === "Escape" && search) {
+					event.preventDefault();
+					search = "";
+					page = 0;
+				}
+			}}
 			placeholder={t("servers.search")}
 			aria-label={t("servers.search")}
 		/>
+		{#if search}
+			<button class="clear-query" type="button" aria-label={t("market.filter.clearSearch")}
+				onclick={() => { search = ""; page = 0; }}><Icon name="ui:close" size={14} /></button>
+		{/if}
 	</div>
 	{#if loading && !list.servers.length}
 		<ListSkeleton rows={6} label={t("servers.loading")} />
@@ -821,4 +831,6 @@
 			grid-row: 1;
 		}
 	}
+	.search-field input::-webkit-search-cancel-button { display: none; }
+	.clear-query { padding: 5px; background: transparent; border: 0; }
 </style>

@@ -207,7 +207,7 @@
 				/>{t("modpack.localFile")}</label
 			>
 			{#if source === "remote"}
-				<Select
+				<Select searchable
 					bind:value={versionId}
 					options={versionOptions}
 					label={t("modpack.publishedVersion")}

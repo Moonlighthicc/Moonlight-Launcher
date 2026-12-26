@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AccountSearch from "$lib/components/profiles/AccountSearch.svelte";
 	import { tick } from "svelte";
 	import type { MinecraftUser } from "$lib/types/types";
 	import { launcherStore, showError } from "$lib/state/state.svelte";
@@ -15,7 +16,7 @@
 	import { t } from "$lib/i18n";
 	import { logout, switchUser, removeUser } from "$lib/api/cubicApi";
 	import AccountSetup from "$lib/components/layout/auth/AccountSetup.svelte";
-	import { hasOpenModal } from "$lib/components/layout/ModalBase.svelte";
+	import ModalBase from "$lib/components/layout/ModalBase.svelte";
 	import AddAccountCard from "$lib/components/layout/UserMenu/AddAccountCard.svelte";
 	import AccountAvatar from "./AccountAvatar.svelte";
 	import AccountListItem from "./AccountListItem.svelte";
@@ -28,7 +29,7 @@
 		getAccountProvider,
 		type AccountProvider,
 	} from "$lib/utils/accountProviders";
-	import CloseIcon from "$lib/icons/CloseIcon.svelte";
+
 	import Lupa from "$lib/icons/Lupa.svelte";
 
 	interface Props {
@@ -41,7 +42,9 @@
 	let editingIdx = $state<number | null>(null);
 	let editingName = $state("");
 	let accountProvider = $state<AccountProvider | null>(null);
-	let accountTrigger: HTMLElement | null = null;
+	let addingAccount = $state(false);
+	let addButton: HTMLButtonElement;
+	let added = false;
 	let removingUserUuid = $state<string | null>(null);
 	let selectedIdx = $derived(launcherStore.settings.active_user_idx ?? 0);
 
@@ -105,23 +108,23 @@
 		await removeUser(uuid);
 	}
 
-	function openAccountSetup(
-		provider: AccountProvider,
-		trigger: HTMLButtonElement,
-	) {
-		accountTrigger = trigger;
-		accountProvider = provider;
-	}
-
 	function accountAdded() {
+		added = true;
+		query = "";
 		editingIdx = null;
 		removingUserUuid = null;
 	}
 
-	async function closeAccountSetup() {
-		accountProvider = null;
+	async function finishAdding() {
+		addingAccount = false;
 		await tick();
-		accountTrigger?.focus();
+		addButton?.focus({ preventScroll: true });
+	}
+
+	function closeAccountSetup() {
+		accountProvider = null;
+		if (added) void finishAdding();
+		added = false;
 	}
 
 	const refreshAvatars = createAvatarRefreshSession();
@@ -170,18 +173,6 @@
 			: label;
 	}
 
-	function onKeydown(e: KeyboardEvent) {
-		if (
-			e.key !== "Escape" ||
-			e.defaultPrevented ||
-			accountProvider ||
-			hasOpenModal()
-		)
-			return;
-		e.preventDefault();
-		onclose();
-	}
-
 	function startEditingName() {
 		if (!selectedUser) return;
 		editingName = selectedUser.username;
@@ -199,25 +190,67 @@
 	const selectedAvatarSvg = $derived(accountAvatar(selectedUser));
 	const activeUserIdx = $derived(launcherStore.settings.active_user_idx ?? 0);
 	const totalAccounts = $derived(launcherStore.settings.user.length);
+	let query = $state("");
+	const term = $derived(query.trim().toLowerCase());
+	const matches = $derived(launcherStore.settings.user
+		.map((user, i) => ({ user, i }))
+		.filter(({ user }) => user.username.toLowerCase().includes(term)));
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<ModalBase
+	{open}
+	{onclose}
+	title={t("userMenu.title")}
+	width="1040px"
+	scrollBody
+	focusOnOpen
+	closeDisabled={addingAccount}
+	onclosed={() => {
+		query = "";
+		editingIdx = null;
+		removingUserUuid = null;
+	}}
+>
+	<div class="profile-layout" inert={addingAccount}>
+		<aside class="profile-list">
+			{#if launcherStore.settings.user.length > 0}
+				<h3 class="list-title">{t("userMenu.savedAccounts")} <span>{totalAccounts}</span></h3>
+				<AccountSearch bind:query />
+				<div class="account-list">
+					{#each matches as { user: u, i } (i)}
+						<AccountListItem
+							user={u}
+							typeLabel={getUserTypeLabel(u)}
+							isActive={i === activeUserIdx}
+							isSelected={i === selectedIdx}
+							avatarSvg={accountAvatar(u)}
+							onselect={() => {
+								editingIdx = null;
+								// La cuenta se activa al abrirla, sin botón aparte.
+								void handleSwitchUser(i);
+							}}
+						/>
+					{:else}
+						<div class="list-empty">{t("userMenu.noAccountsFound")}</div>
+					{/each}
+				</div>
+			{:else}
+				<div class="list-empty">
+					<p>{t("userMenu.addFirstAccount")}</p>
+				</div>
+			{/if}
 
-<div class="profile-view" inert={accountProvider !== null}>
-	<header class="profile-header">
-		<h2 class="profile-title">{t("userMenu.title")}</h2>
-		<button
-			type="button"
-			class="close-btn"
-			onclick={onclose}
-			title={t("userMenu.close")}
-			aria-label={t("userMenu.close")}
-		>
-			<CloseIcon size={18} />
-		</button>
-	</header>
-
-	<div class="profile-layout">
+			<button
+				type="button"
+				class="btn-primary add-account"
+				bind:this={addButton}
+				aria-haspopup="dialog"
+				onclick={() => (addingAccount = true)}
+			>
+				<span aria-hidden="true">+</span>
+				{t("userMenu.accountSetup.title")}
+			</button>
+		</aside>
 		<section class="profile-hero">
 			{#if selectedUser}
 				<div class="hero-content">
@@ -342,35 +375,9 @@
 						{/if}
 					</div>
 
-					<div class="hero-stats">
-						<div class="stat-card">
-							<span class="stat-value">{totalAccounts}</span>
-							<span class="stat-label">
-								{totalAccounts === 1
-									? t("userMenu.accountSingular")
-									: t("userMenu.accountPlural")}
-							</span>
-						</div>
-						<div class="stat-card">
-							<span class="stat-value">
-								{t(
-									`userMenu.accountSetup.${getAccountProvider(selectedUser)}`,
-								)}
-							</span>
-							<span class="stat-label">{t("userMenu.type")}</span>
-						</div>
-						{#if selectedUser.user_type === "Yggdrasil"}
-							<div class="stat-card wide">
-								<span class="stat-value">
-									{getYggdrasilServer(selectedUser)}
-								</span>
-								<span class="stat-label"
-									>{t("userMenu.server")}</span
-								>
-							</div>
-						{/if}
-					</div>
-
+					{#if selectedUser.user_type === "Cracked"}
+						<h3 class="list-title">{t("userMenu.skinCape.title")}</h3>
+					{/if}
 					{#key selectedUserKey}
 						<SkinStorage
 							uuid={selectedUser.uuid}
@@ -417,36 +424,19 @@
 				</div>
 			{/if}
 		</section>
-
-		<aside class="profile-list">
-			{#if launcherStore.settings.user.length > 0}
-				<h3 class="list-title">{t("userMenu.savedAccounts")}</h3>
-				<div class="account-list">
-					{#each launcherStore.settings.user as u, i (i)}
-						<AccountListItem
-							user={u}
-							typeLabel={getUserTypeLabel(u)}
-							isActive={i === activeUserIdx}
-							isSelected={i === selectedIdx}
-							avatarSvg={accountAvatar(u)}
-							onselect={() => {
-								editingIdx = null;
-								// La cuenta se activa al abrirla, sin botón aparte.
-								void handleSwitchUser(i);
-							}}
-						/>
-					{/each}
-				</div>
-			{:else}
-				<div class="list-empty">
-					<p>{t("userMenu.addFirstAccount")}</p>
-				</div>
-			{/if}
-
-			<AddAccountCard onselect={openAccountSetup} />
-		</aside>
 	</div>
-</div>
+</ModalBase>
+
+<ModalBase
+	open={addingAccount && accountProvider === null}
+	title={t("userMenu.accountSetup.title")}
+	width="580px"
+	focusOnOpen
+	scrollBody
+	onclose={finishAdding}
+>
+	<AddAccountCard onselect={(provider) => (accountProvider = provider)} />
+</ModalBase>
 
 {#if accountProvider}
 	<AccountSetup
@@ -457,58 +447,10 @@
 {/if}
 
 <style>
-	.profile-view {
-		position: absolute;
-		inset: 0;
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-	}
-
-	.profile-header {
-		flex-shrink: 0;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: 16px 28px;
-		border-bottom: 1px solid var(--border);
-		background: var(--bg-card);
-	}
-
-	.profile-title {
-		margin: 0;
-		font-size: 1rem;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 1px;
-		color: var(--text-primary);
-	}
-
-	.close-btn {
-		background: transparent;
-		border: 1px solid var(--border);
-		color: var(--text-secondary);
-		border-radius: var(--border-radius-sm);
-		padding: 6px;
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		transition:
-			background 0.15s ease,
-			color 0.15s ease,
-			border-color 0.15s ease;
-	}
-
-	.close-btn:hover {
-		background: var(--surface-hover);
-		color: var(--text-primary);
-		border-color: var(--border-hover);
-	}
-
 	.profile-layout {
 		display: flex;
-		flex: 1;
+		height: min(620px, 72vh);
+		gap: 12px;
 		overflow: hidden;
 	}
 
@@ -518,7 +460,6 @@
 		display: flex;
 		flex-direction: column;
 		overflow-y: auto;
-		background: var(--bg-main);
 		position: relative;
 	}
 
@@ -526,11 +467,15 @@
 		flex: 1;
 		display: flex;
 		flex-direction: column;
-		padding: 24px 28px;
+		padding: 0 4px;
 		gap: 20px;
 	}
 
 	.hero-identity {
+		background: var(--bg-card);
+		border: 1px solid var(--border);
+		border-radius: var(--border-radius);
+		padding: 14px;
 		display: flex;
 		align-items: center;
 		gap: 16px;
@@ -617,45 +562,10 @@
 		overflow-wrap: anywhere;
 	}
 
-	.hero-stats {
-		display: flex;
-		gap: 12px;
-		flex-wrap: wrap;
-	}
-
-	.stat-card {
-		background: var(--bg-card);
-		border: 1px solid var(--border);
-		border-radius: var(--border-radius);
-		padding: 14px 18px;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 110px;
-		max-width: 100%;
-	}
-
-	.stat-card.wide {
-		min-width: 160px;
-		flex: 1;
-	}
-
-	.stat-value {
-		font-size: 1.1rem;
-		font-weight: 700;
-		color: var(--text-primary);
-		overflow-wrap: anywhere;
-	}
-
-	.stat-label {
-		font-size: 0.65rem;
-		font-weight: 700;
-		color: var(--text-secondary);
-		text-transform: uppercase;
-		letter-spacing: 0.5px;
-	}
-
 	.hero-id-actions {
+		margin-top: -10px;
+		padding-bottom: 16px;
+		border-bottom: 1px solid var(--border);
 		display: flex;
 		align-items: center;
 		gap: 8px;
@@ -738,18 +648,33 @@
 	}
 
 	.profile-list {
-		flex: 2;
-		min-width: 300px;
-		max-width: 440px;
-		background: var(--bg-sidebar);
-		border-left: 1px solid var(--border);
+		flex: 0 0 clamp(280px, 30%, 368px);
+		box-sizing: border-box;
+		background: var(--bg-card);
+		border: 1px solid var(--border);
+		border-radius: var(--border-radius-lg);
 		display: flex;
 		flex-direction: column;
 		overflow-y: auto;
-		padding: 20px;
-		gap: 16px;
+		padding: 16px;
+		gap: 12px;
 	}
 
+	.add-account {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+	}
+	.add-account span { font-size: 1.15em; }
+	.list-title span {
+		color: var(--accent);
+		background: var(--launcher-selected);
+		padding: 3px 8px;
+		border-radius: 12px;
+		margin-left: 4px;
+	}
 	.list-title {
 		margin: 0;
 		font-size: 0.75rem;
@@ -763,8 +688,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		flex-shrink: 0;
+		flex: 1;
+		min-height: 96px;
+		overflow-y: auto;
 	}
+	.account-list > :global(button) { flex-shrink: 0; }
 
 	.list-empty {
 		display: flex;
@@ -777,7 +705,7 @@
 		flex: 1;
 	}
 
-	@media (max-width: 900px) {
+	@media (max-width: 840px) {
 		.profile-layout {
 			flex-direction: column;
 			overflow-y: auto;
@@ -789,8 +717,8 @@
 		}
 
 		.hero-content {
-			padding: 20px;
-			gap: 18px;
+			padding: 0;
+			gap: 14px;
 		}
 
 		.hero-avatar {
@@ -815,14 +743,12 @@
 			flex: none;
 			max-width: none;
 			min-width: 0;
-			border-left: none;
-			border-top: 1px solid var(--border);
 			padding: 20px;
 			overflow: visible;
 		}
 
 		.account-list {
-			overflow: visible;
+			max-height: 240px;
 			flex: none;
 		}
 	}

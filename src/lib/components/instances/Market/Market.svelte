@@ -227,10 +227,16 @@
 			subtitle: t("market.empty.marketSubtitle"),
 		};
 	});
+	let catalog = $state<ReturnType<typeof MarketLayout>>();
+	export function closeDetails() {
+		if (!market.selectedProject) return false;
+		catalog?.requestClose();
+		return true;
+	}
 </script>
 
 <div class="market-root">
-	<MarketLayout
+	<MarketLayout bind:this={catalog}
 		installed={market.filters.source === "local"}
 		view={market.filters.source === "local" ? installedView : catalogView}
 		onViewChange={(view) => setView("catalog", view)}
@@ -253,6 +259,9 @@
 		{#snippet filterPanel()}
 			<div inert={market.localOperationBusy || confirmingDelete}>
 				<MarketFilterPanel
+					hasModpack={market.hasModpack}
+					onStatusChange={market.setLocalStatus}
+					onOwnershipChange={market.setLocalOwnership}
 					filters={market.filters}
 					{contentType}
 					active={market.selectedProject === null &&
@@ -442,6 +451,6 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		background: var(--bg-main);
+		background: transparent;
 	}
 </style>

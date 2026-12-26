@@ -37,10 +37,12 @@
 	import { curseForgeVersionLoaders, matchesCurseForgePack, packLoaders } from "$lib/utils/modpackLoaders";
 
 	let {
+		sources,
 		onInstallStarted,
 		onInstallFailed,
 		onInstalled,
 	}: {
+		sources: import("svelte").Snippet;
 		onInstallStarted?: (name: string) => void;
 		onInstallFailed?: (name: string) => void;
 		onInstalled?: () => void;
@@ -507,6 +509,7 @@
 </script>
 
 <ModpackBrowser
+	{sources}
 	bind:this={browser}
 	bind:query
 	{items}

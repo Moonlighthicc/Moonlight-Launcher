@@ -9,25 +9,19 @@
 	let {
 		onselect,
 	}: {
-		onselect: (
-			provider: AccountProvider,
-			trigger: HTMLButtonElement,
-		) => void;
+		onselect: (provider: AccountProvider) => void;
 	} = $props();
 </script>
 
 <section class="add-card" aria-labelledby="add-account-title">
-	<header class="add-header">
-		<h3 id="add-account-title">{t("userMenu.accountSetup.title")}</h3>
-		<p>{t("userMenu.accountSetup.subtitle")}</p>
-	</header>
+	<p id="add-account-title">{t("userMenu.accountSetup.subtitle")}</p>
 	<div class="provider-grid">
 		{#each ACCOUNT_PROVIDERS as provider (provider)}
 			<button
 				type="button"
 				class="provider-option"
 				data-provider={provider}
-				onclick={(event) => onselect(provider, event.currentTarget)}
+				onclick={() => onselect(provider)}
 			>
 				<span class="provider-icon" aria-hidden="true">
 					{#if provider === "premium"}
@@ -72,28 +66,11 @@
 <style>
 	.add-card {
 		container: account-picker / inline-size;
-		flex-shrink: 0;
 		min-width: 0;
-		padding: 16px;
-		background: var(--bg-card);
-		border: 1px solid var(--border);
-		border-radius: var(--border-radius);
 	}
-
-	.add-header {
-		margin-bottom: 14px;
-	}
-
-	.add-header h3 {
-		margin: 0 0 5px;
-		font-size: 0.9rem;
-		font-weight: 700;
-		color: var(--text-primary);
-	}
-
-	.add-header p {
-		margin: 0;
-		font-size: 0.75rem;
+	.add-card p {
+		margin: 0 0 14px;
+		font-size: 0.88rem;
 		line-height: 1.5;
 		color: var(--text-secondary);
 	}
@@ -102,7 +79,7 @@
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		grid-auto-rows: 1fr;
-		gap: 8px;
+		gap: 12px;
 	}
 
 	.provider-option {
@@ -111,7 +88,7 @@
 		align-items: flex-start;
 		gap: 6px;
 		min-width: 0;
-		padding: 12px;
+		padding: 16px;
 		border: 1px solid var(--border);
 		border-radius: var(--border-radius-sm);
 		background: var(--bg-input);
@@ -165,7 +142,7 @@
 		overflow-wrap: anywhere;
 	}
 
-	@container account-picker (max-width: 280px) {
+	@container account-picker (max-width: 410px) {
 		.provider-grid {
 			grid-template-columns: minmax(0, 1fr);
 		}

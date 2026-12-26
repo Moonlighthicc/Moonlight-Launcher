@@ -13,6 +13,7 @@
 @import "./shared/welcome.css" layer(cubic);
 @import "./shared/perf.css" layer(cubic);
 @import "./shared/launcher.css";
+@import "./shared/glass.css";
 
 /* A programmatic focus transfer can inherit :focus-visible from a text input. */
 html[data-pointer-focus] :focus-visible {
