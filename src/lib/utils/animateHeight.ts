@@ -89,3 +89,58 @@ export const animateHeight: Action<HTMLElement, number> = (
 		},
 	};
 };
+
+// Animate the final layout without resizing the catalog on every frame.
+// Individual scale leaves the windowSlide transform independent.
+export const animateModalSize: Action<HTMLElement, number> = (node, duration = 0) => {
+	let previous: ResizeObserverSize | undefined;
+	let animation: Animation | undefined;
+	const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+	function cancel() {
+		animation?.cancel();
+		animation = undefined;
+	}
+
+	const observer = new ResizeObserver(([entry]) => {
+		const next = entry.borderBoxSize[0];
+		const from = previous;
+		previous = next;
+		if (!from || !next || !duration || motion.matches ||
+			!from.inlineSize || !from.blockSize || !next.inlineSize || !next.blockSize) return;
+
+		// If navigation interrupts a transition, resume at the visible size.
+		const [sx = 1, sy = sx] = animation
+			? getComputedStyle(node).scale.split(" ").map(Number)
+			: [1, 1];
+		cancel();
+		const x = from.inlineSize * (sx || 1) / next.inlineSize;
+		const y = from.blockSize * (sy || 1) / next.blockSize;
+		if (Math.abs(x - 1) < 0.001 && Math.abs(y - 1) < 0.001) return;
+		const current = node.animate(
+			{ scale: [x + " " + y, "1 1"] },
+			{ duration, easing: "cubic-bezier(0.25, 0.8, 0.25, 1)" },
+		);
+		animation = current;
+		current.onfinish = () => {
+			if (animation === current) animation = undefined;
+		};
+	});
+
+	function update(value: number) {
+		duration = value;
+		cancel();
+		previous = undefined;
+		observer.disconnect();
+		if (duration) observer.observe(node, { box: "border-box" });
+	}
+	update(duration);
+	motion.addEventListener("change", cancel);
+	return {
+		update,
+		destroy() {
+			observer.disconnect();
+			motion.removeEventListener("change", cancel);
+			cancel();
+		},
+	};
+};

@@ -48,7 +48,11 @@ html .drawer.drawer, html .modal-overlay .modal,
     background: transparent;
 }
 
-html .modal-overlay .modal { border-radius: 22px; }
+html .modal-overlay .modal {
+    --glass-modal-bg: color-mix(in srgb, var(--bg-sidebar) 94%, transparent);
+    --glass-window-filter: blur(48px) saturate(155%);
+    border-radius: 22px;
+}
 .drawer .qm-header { padding: 20px 18px 14px; }
 .drawer .qm-label, .modal .modal-header .modal-title, .library .library-head h1 {
     font-weight: 680;

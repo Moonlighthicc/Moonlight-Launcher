@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { animateHeight } from "../../../src/lib/utils/animateHeight.ts";
+import { animateHeight, animateModalSize } from "../../../src/lib/utils/animateHeight.ts";
 
 let originals,
 	node,
@@ -77,7 +77,7 @@ beforeEach(() => {
 		}),
 		ResizeObserver: class {
 			constructor(callback) {
-				this.notify = () => callback([], this);
+				this.notify = (entries = []) => callback(entries, this);
 				observer = this;
 			}
 			observe = mock();
@@ -322,4 +322,29 @@ test("a node without a child is a no-op", () => {
 	expect(node.animate).not.toHaveBeenCalled();
 	expect(frames.size).toBe(0);
 	expect(node.style.height).toBe("");
+});
+
+test("modal scales the final layout and reverses from the visible size", () => {
+	const cancel = mock();
+	node.animate = mock(() => ({ cancel }));
+	action = animateModalSize(node, 300);
+	const resizeBox = (inlineSize, blockSize) =>
+		observer.notify([{ borderBoxSize: [{ inlineSize, blockSize }] }]);
+	resizeBox(700, 300);
+	expect(node.animate).not.toHaveBeenCalled();
+	resizeBox(1000, 600);
+	expect(node.animate).toHaveBeenCalledWith(
+		{ scale: ["0.7 0.5", "1 1"] }, expect.objectContaining({ duration: 300 }),
+	);
+	style.scale = "0.875 0.75";
+	resizeBox(700, 300);
+	expect(cancel).toHaveBeenCalledTimes(1);
+	expect(node.animate.mock.calls[1][0].scale[0]).toBe("1.25 1.5");
+	expect(node.style.height).toBe("");
+	expect(node.getBoundingClientRect).not.toHaveBeenCalled();
+	media.matches = true;
+	media.dispatchEvent(new Event("change"));
+	resizeBox(1000, 600);
+	expect(cancel).toHaveBeenCalledTimes(2);
+	expect(node.animate).toHaveBeenCalledTimes(2);
 });

@@ -1,6 +1,5 @@
 export function toolHints(group: HTMLElement) {
     const panel = group.closest<HTMLElement>("[data-dock]")!;
-    const compact = panel.classList.contains("sidebar-compact");
     const controller = new AbortController();
     const options = { signal: controller.signal };
     let clear = () => {};
@@ -9,43 +8,10 @@ export function toolHints(group: HTMLElement) {
         clear();
         const text = button.getAttribute("aria-label");
         if (!text) return;
-        const label = button.querySelector<HTMLElement>(".sidebar-tool-label") ?? document.createElement("span");
+        const label = document.createElement("span");
         label.setAttribute("aria-hidden", "true");
-        const inner = document.createElement("span");
-        inner.textContent = text;
-        label.replaceChildren(inner);
+        label.textContent = text;
         const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        let motion: Animation | undefined;
-        let lastOverflow = -1;
-        let settle = 0;
-        function layout() {
-            if (!compact) {
-
-                label.style.setProperty("--label-width", inner.offsetWidth + "px");
-                window.clearTimeout(settle);
-                settle = window.setTimeout(startScroll, 55);
-                return;
-            }
-            positionTip();
-        }
-        function startScroll() {
-                const overflow = Math.max(0, inner.scrollWidth - label.clientWidth);
-                if (overflow === lastOverflow) return;
-                lastOverflow = overflow;
-                motion?.cancel();
-                if (overflow > 1 && !reduced) {
-                    const travel = Math.max(950, overflow * 34);
-                    const duration = travel * 2 + 600;
-                    const end = 'translateX(' + -overflow + 'px)';
-                    motion = inner.animate([
-                        { transform: 'translateX(0)' },
-                        { transform: 'translateX(0)', offset: 180 / duration, easing: "ease-in-out" },
-                        { transform: end, offset: (180 + travel) / duration },
-                        { transform: end, offset: (600 + travel) / duration, easing: "ease-in-out" },
-                        { transform: 'translateX(0)' },
-                    ], { duration, iterations: Infinity });
-                }
-        }
         function positionTip() {
             const r = button.getBoundingClientRect();
             const p = panel.getBoundingClientRect();
@@ -63,30 +29,21 @@ export function toolHints(group: HTMLElement) {
             label.style.left = Math.max(6, Math.min(x, vw - w - 6)) + "px";
             label.style.top = Math.max(6, Math.min(y, vh - h - 6)) + "px";
         }
-        label.className = compact ? "sidebar-tool-tip" : "sidebar-tool-label";
-        if (compact) document.body.append(label);
-        else {
-            if (!label.isConnected) button.append(label);
-            label.style.setProperty("--label-width", inner.offsetWidth + "px");
-            label.classList.add("is-open");
-        }
-        const observer = new ResizeObserver(layout);
+        label.className = "sidebar-tool-tip";
+        document.body.append(label);
+        const observer = new ResizeObserver(positionTip);
         observer.observe(label);
-        observer.observe(inner);
         observer.observe(panel);
-        window.addEventListener("resize", layout);
-        layout();
-        if (compact && !reduced) label.animate([
+        window.addEventListener("resize", positionTip);
+        positionTip();
+        if (!reduced) label.animate([
             { opacity: 0, transform: "scale(.94)" },
             { opacity: 1, transform: "none" }
         ], { duration: 150, easing: "ease-out" });
         clear = () => {
             observer.disconnect();
-            window.removeEventListener("resize", layout);
-            motion?.cancel();
-            window.clearTimeout(settle);
-            if (compact) label.remove();
-            else label.classList.remove("is-open");
+            window.removeEventListener("resize", positionTip);
+            label.remove();
             clear = () => {};
         };
     }
@@ -98,9 +55,7 @@ export function toolHints(group: HTMLElement) {
     let visible: HTMLButtonElement | undefined;
     let visibleText: string | null | undefined;
     function refresh() {
-        const expanded = compact ? undefined : buttons.find(b => b.getAttribute("aria-expanded") === "true");
-        const current = compact ? undefined : buttons.find(b => b.getAttribute("aria-current") === "page");
-        const next = expanded ?? hover ?? current;
+        const next = hover;
         const text = next?.getAttribute("aria-label");
         if (next === visible && text === visibleText) return;
         visibleText = text;
@@ -114,14 +69,9 @@ export function toolHints(group: HTMLElement) {
     }
     const observer = new MutationObserver(refresh);
     for (const button of buttons) {
-        observer.observe(button, { attributes: true, attributeFilter: ["aria-label", "aria-expanded", "aria-current"] });
+        observer.observe(button, { attributes: true, attributeFilter: ["aria-label"] });
         button.addEventListener("mouseenter", () => { hover = button; refresh(); }, options);
-        button.addEventListener("mouseleave", () => {
-            if (compact) return dismiss();
-            requestAnimationFrame(() => {
-                if (!controller.signal.aborted && hover === button && !button.matches(":hover")) dismiss();
-            });
-        }, options);
+        button.addEventListener("mouseleave", dismiss, options);
         button.addEventListener("blur", dismiss, options);
         button.addEventListener("click", dismiss, options);
     }
@@ -134,6 +84,5 @@ export function toolHints(group: HTMLElement) {
         });
     }, { ...options, capture: true });
     refresh();
-    return { destroy() { controller.abort(); observer.disconnect(); clear();
-        group.querySelectorAll(".sidebar-tool-label").forEach(label => label.remove()); } };
+    return { destroy() { controller.abort(); observer.disconnect(); clear(); } };
 }

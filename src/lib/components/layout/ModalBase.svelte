@@ -13,7 +13,7 @@
 	import CloseIcon from "$lib/icons/CloseIcon.svelte";
 	import ScrollToTopButton from "$lib/components/ui/ScrollToTopButton.svelte";
 	import { animDuration, windowSlide } from "$lib/utils/animations";
-	import { animateHeight } from "$lib/utils/animateHeight";
+	import { animateHeight, animateModalSize } from "$lib/utils/animateHeight";
 	import { createMountReady } from "$lib/utils/mountReady.svelte";
 
 	let {
@@ -90,6 +90,8 @@
 	}
 
 	const fadeDuration = $derived(animDuration(250));
+	const scaleResize = typeof CSS !== "undefined" && CSS.supports("scale", "1 1");
+	const resizeAction = scaleResize ? animateModalSize : animateHeight;
 	const resizeDuration = $derived(animateResize ? animDuration(300) : 0);
 </script>
 
@@ -109,9 +111,9 @@
 			bind:this={modalScroll}
 			class:animate-resize={animateResize}
 			class:scroll-body={scrollBody}
-			use:animateHeight={resizeDuration}
+			use:resizeAction={resizeDuration}
 			use:focusDialog
-			style:--resize-duration={`${resizeDuration}ms`}
+			style:--resize-duration={scaleResize ? "0ms" : `${resizeDuration}ms`}
 			onclick={(e) => e.stopPropagation()}
 			onkeydown={(e) => {
 				if (e.key === "Escape") onWindowKeydown(e);
@@ -165,7 +167,7 @@
 	.modal-overlay {
 		position: fixed;
 		inset: 0;
-		background: rgb(5 9 18 / 70%);
+		background: rgb(5 9 18 / 26%);
 		z-index: 1000;
 		display: flex;
 		align-items: center;
