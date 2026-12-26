@@ -166,7 +166,7 @@
 			oncompositionend={(event) =>
 				onQueryChange(event.currentTarget.value)}
 			onkeydown={(event) => {
-				if (event.key === "Escape" && !event.isComposing) {
+				if (event.key === "Escape" && !event.isComposing && event.currentTarget.value) {
 					event.preventDefault();
 					clearSearch();
 				}

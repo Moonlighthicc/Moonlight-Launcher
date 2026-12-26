@@ -68,7 +68,7 @@
 	});
 
 	function onWindowKeydown(e: KeyboardEvent) {
-		if (e.key !== "Escape" || e.defaultPrevented || !open) return;
+		if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !open) return;
 		if (openStack[openStack.length - 1] !== modalId) return;
 		e.preventDefault();
 		if (e.repeat || closeDisabled || onescape?.()) return;
@@ -165,7 +165,7 @@
 	.modal-overlay {
 		position: fixed;
 		inset: 0;
-		background: var(--bg-overlay, rgba(0, 0, 0, 0.75));
+		background: rgb(5 9 18 / 70%);
 		z-index: 1000;
 		display: flex;
 		align-items: center;

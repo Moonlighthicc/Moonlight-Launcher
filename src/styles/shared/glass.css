@@ -8,7 +8,7 @@
     --glass-shadow: var(--glass-rim), 0 16px 48px #0003;
 }
 
-html .drawer-overlay, html .modal-overlay {
+html .drawer-overlay {
     background: rgb(5 9 18 / 26%);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
