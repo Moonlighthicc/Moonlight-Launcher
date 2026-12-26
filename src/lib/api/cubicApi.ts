@@ -1,3 +1,4 @@
+import { confirmLaunch } from "$lib/state/offlineWarning.svelte";
 import {
 	type InstanceDto,
 	type ModDto,
@@ -268,6 +269,7 @@ export async function launchInstance(
 	onError?: (err: unknown) => void,
 	serverAddress?: string,
 ): Promise<void> {
+	if (instance.status !== "started" && !(await confirmLaunch())) return;
 	markLaunching(instance.uuid);
 	try {
 		await invoke("launch", { instanceId: instance.uuid, serverAddress });

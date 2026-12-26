@@ -148,3 +148,60 @@
 	transform: rotate(var(--account-chevron-rotation, 0deg));
 	transition: transform .18s ease-in-out;
 }
+
+#instance-sidebar .sidebar .tools-group :is(.library-actions button, .rail-settings, .sd-header) {
+    gap: 0;
+}
+#instance-sidebar .sidebar :is(.library-actions button, .rail-settings) > .icon-svg { flex: none; }
+.sidebar-tool-label {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    pointer-events: none;
+    direction: ltr;
+}
+.sidebar-tool-label {
+    max-width: 0;
+    opacity: 0;
+    margin-inline-start: 0;
+}
+.sidebar-tool-label.is-open {
+    max-width: var(--label-width);
+    margin-inline-start: 5px;
+    opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sidebar-tool-label {
+        transition: max-width .22s ease-in-out, margin-inline-start .22s ease-in-out, opacity .16s ease;
+    }
+    #instance-sidebar .sidebar.horizontal .tools-row :is(.hs-dl, .library-actions, button) {
+        transition: flex-grow .22s ease-in-out, background .15s ease, border-color .15s ease, color .15s ease;
+    }
+}
+.sidebar-tool-label > span { display: block; width: max-content; }
+#instance-sidebar .sidebar.horizontal .tools-row { display: flex; }
+#instance-sidebar .sidebar.horizontal .tools-row > :is(.hs-dl, .rail-settings, .library-actions),
+#instance-sidebar .sidebar.horizontal .library-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0;
+}
+#instance-sidebar .sidebar.horizontal .tools-row > .library-actions { flex-grow: 2; }
+#instance-sidebar .sidebar.horizontal .tools-row > :is(.hs-dl, .rail-settings):has(.sidebar-tool-label.is-open),
+#instance-sidebar .sidebar.horizontal .library-actions button:has(.sidebar-tool-label.is-open) { flex-grow: 3; }
+#instance-sidebar .sidebar.horizontal .tools-row > .library-actions:has(.sidebar-tool-label.is-open) { flex-grow: 4; }
+.sidebar-tool-tip {
+    position: fixed;
+    z-index: 10000;
+    pointer-events: none;
+    max-width: min(260px, calc(100vw - 12px));
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+    padding: 7px 12px;
+    border-radius: 14px;
+    background: rgb(32 36 44 / 94%);
+    color: white;
+    font-size: 13px; font-weight: 500; line-height: 1.35;
+    box-shadow: 0 3px 14px rgb(0 0 0 / 16%);
+}

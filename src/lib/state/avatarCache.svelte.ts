@@ -242,16 +242,30 @@ export function normalizeAvatarSvg(raw: string): string {
 	return tag + svg.slice(open[0].length);
 }
 
+// Native heads contain a single PNG. Decode it directly in WebView2.
+export function avatarSource(svg: string): string {
+	const png = /^<svg[^>]*><image href="(data:image\/png;base64,[A-Za-z0-9+/=]+)"[^>]*\/><\/svg>$/.exec(svg);
+	return png?.[1] ?? `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 async function validateAvatarSvg(raw: string): Promise<string> {
 	const svg = normalizeAvatarSvg(raw);
 	if (!svg || typeof Image === "undefined") return svg;
 	try {
 		const image = new Image();
-		image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+		image.src = avatarSource(svg);
 		await image.decode();
-		return image.naturalWidth > 0 && image.naturalWidth === image.naturalHeight
-			? svg
-			: DEFAULT_AVATAR_SVG;
+		if (image.naturalWidth < 8 || image.naturalWidth !== image.naturalHeight) return DEFAULT_AVATAR_SVG;
+		const canvas = document.createElement("canvas");
+		canvas.width = canvas.height = 8;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return svg;
+		ctx.imageSmoothingEnabled = false;
+		ctx.drawImage(image, 0, 0, 8, 8);
+		const pixels = ctx.getImageData(0, 0, 8, 8).data;
+		let visible = 0;
+		for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) visible++;
+		return visible >= 32 ? svg : DEFAULT_AVATAR_SVG;
 	} catch {
 		return DEFAULT_AVATAR_SVG;
 	}

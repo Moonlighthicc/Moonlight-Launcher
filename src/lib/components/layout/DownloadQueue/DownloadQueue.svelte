@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { hasOpenModal } from "../ModalBase.svelte";
 	import { fly, slide } from "svelte/transition";
 	import { cubicInOut } from "svelte/easing";
 	import { t } from "$lib/i18n";
@@ -87,7 +88,16 @@
 	$effect(() => {
 		if (open && popover && dismissOnOutsideClick) {
 			document.addEventListener("pointerdown", handleOutsidePointerDown, true);
-			return () => document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
+			const onEscape = (event: KeyboardEvent) => {
+                if (event.key !== "Escape" || event.defaultPrevented || hasOpenModal()) return;
+                event.preventDefault();
+                collapseQueue();
+            };
+            window.addEventListener("keydown", onEscape);
+            return () => {
+                document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
+                window.removeEventListener("keydown", onEscape);
+            };
 		}
 	});
 
@@ -193,6 +203,15 @@
 <style>
 	.sd-root {
 		border-bottom: 1px solid var(--border-color);
+	}
+
+	.sd-root:not(.popover) {
+		display: flex;
+		flex-direction: column-reverse;
+	}
+
+	.sd-root:not(.popover) :global(.sd-chevron) {
+		rotate: 180deg;
 	}
 
 	.sd-body {

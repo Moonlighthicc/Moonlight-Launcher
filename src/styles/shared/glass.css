@@ -1,4 +1,5 @@
 :root {
+    --glass-modal-bg: color-mix(in srgb, var(--bg-sidebar) 70%, transparent);
     --glass-window-bg: color-mix(in srgb, var(--bg-sidebar) 74%, transparent);
     --glass-window-filter: blur(26px) saturate(155%);
     --glass-line: color-mix(in srgb, var(--text-primary) 16%, transparent);
@@ -29,10 +30,14 @@ html .drawer.drawer, html .modal-overlay .modal,
         }
 
         html:not([data-no-blur]) .sd-popover .sd-popover-toolbar,
-        html:not([data-no-blur]) .sd-body.sd-popover,
+        html:not([data-no-blur]) .sd-body.sd-popover {
+            background: var(--glass-window-bg);
+            backdrop-filter: var(--glass-window-filter);
+        }
+
         html:not([data-no-blur]) .drawer.drawer,
         html:not([data-no-blur]) .modal-overlay .modal {
-            background: var(--glass-window-bg);
+            background: var(--glass-modal-bg);
             backdrop-filter: var(--glass-window-filter);
         }
     }
@@ -162,27 +167,54 @@ html .modal-overlay .modal { border-radius: 22px; }
 
 @supports (backdrop-filter: blur(1px)) {
     @media (prefers-reduced-transparency: no-preference) {
-        /* Keep the modal from becoming the backdrop root for catalog surfaces. */
-        html:not([data-no-blur]) .modal-overlay .modal:has(> .modal-content > .modal-body :is(.market-layout, .modpack-browser, .catalog-panel)) {
+        /* Blur the window separately so nested cards can sample the backdrop. */
+        html:not([data-no-blur]) .modal-overlay .modal:has(> .modal-content > .modal-body :is(.market-layout, .modpack-browser, .catalog-panel, .profile-layout, .creation-choices)) {
             position: relative;
             isolation: isolate;
             background: transparent;
             backdrop-filter: none;
         }
 
-        html:not([data-no-blur]) .modal-overlay .modal:has(> .modal-content > .modal-body :is(.market-layout, .modpack-browser, .catalog-panel))::before {
+        html:not([data-no-blur]) .drawer.drawer:has(.settings-card-list) {
+            isolation: isolate;
+            background: transparent;
+            backdrop-filter: none;
+        }
+
+        html:not([data-no-blur]) .drawer.drawer:has(.settings-card-list)::before,
+        html:not([data-no-blur]) .modal-overlay .modal:has(> .modal-content > .modal-body :is(.market-layout, .modpack-browser, .catalog-panel, .profile-layout, .creation-choices))::before {
             content: "";
             position: absolute;
             inset: 0;
             z-index: -1;
             pointer-events: none;
             border-radius: inherit;
-            background: var(--glass-window-bg);
+            background: var(--glass-modal-bg);
             backdrop-filter: var(--glass-window-filter);
         }
 
-        html:not([data-no-blur]) .modal :is(.market-layout, .modpack-browser) {
+        html:not([data-no-blur]) .modal :is(.market-layout, .modpack-browser, .profile-layout, .creation-choices, .secondary-imports),
+        html:not([data-no-blur]) .drawer .settings-card-list {
             --glass-tile: color-mix(in srgb, var(--bg-card) 36%, transparent);
+        }
+
+        html:not([data-no-blur]) :is(
+            .modal .profile-layout :is(.profile-list, .hero-identity, .preview-card, .preview, .preview-zone),
+            .modal .creation-choices .choice:not(:hover),
+            .modal .secondary-imports .import-choice:not(:hover),
+            .drawer .settings-card-list > :is(.settings-card, div.cs-root)
+        ) {
+            background: var(--glass-tile);
+            backdrop-filter: var(--glass-window-filter);
+        }
+
+        html:not([data-no-blur]) .profile-layout .account-item:not(.selected, :hover) {
+            background: var(--glass-tile);
+        }
+
+        html:not([data-no-blur]) .modal .profile-layout :is(.preview-card, .preview) .preview-zone {
+            background: transparent;
+            backdrop-filter: none;
         }
 
         html:not([data-no-blur]) .modal :is(.market-layout, .modpack-browser) :is(.market-item, .installed-item, .pack-card):not(.checked, .selected, :hover, :focus-visible) {
@@ -201,15 +233,18 @@ html .modal-overlay .modal { border-radius: 22px; }
 
         html:not([data-no-blur]) :is(
             .library .cards .art, .market-layout .search-row,
-            .market-layout .browse-controls, .modpack-browser .filter-bar,
-            .market-layout .market-detail-header, .pack-detail .market-detail-header
+            .market-layout .browse-controls, .modpack-browser .filter-bar
         ) {
             background: var(--glass-tile);
         }
 
         html:not([data-no-blur]) :is(.market-layout .market-detail-pane, .modpack-browser .pack-detail) {
-            background: var(--glass-window-bg);
+            background: var(--glass-tile);
             backdrop-filter: var(--glass-window-filter);
+        }
+
+        html:not([data-no-blur]) :is(.market-layout .market-detail-pane, .modpack-browser .pack-detail) .market-detail-header {
+            background: transparent;
         }
 
         html:not([data-no-blur]) .catalog-panel .catalog-results {
@@ -219,7 +254,7 @@ html .modal-overlay .modal { border-radius: 22px; }
 
         html:not([data-no-blur]) .select-dropdown:has(.version-query),
         html:not([data-no-blur]) .modal-overlay .modal:has(.fullVersions, .picker .version-scroll) {
-            background: var(--glass-window-bg);
+            background: var(--glass-modal-bg);
             backdrop-filter: var(--glass-window-filter);
         }
 

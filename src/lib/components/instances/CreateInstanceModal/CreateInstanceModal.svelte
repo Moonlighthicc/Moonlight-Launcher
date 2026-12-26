@@ -63,6 +63,7 @@
 	type CreationMode = "choose" | "manual" | "pack" | "instance" | "migration";
 	let mode = $state<CreationMode>("choose");
 	let chosenId = $state("");
+	const needsDownload = $derived(!!chosenId && !isVersionInstalled(chosenId));
 	let creatingVersion = $state("");
 	const createProgress = $derived(downloads.get(creatingVersion));
 	const reducedMotion = new MediaQuery("(prefers-reduced-motion: reduce)");
@@ -314,12 +315,12 @@
 				!creationName.trim() ||
 				!chosenId}
 		>
-			{#if loading}<Loading size={16} />{:else}<Icon name="nav:create" size={16} />{/if}
+			{#if loading}<Loading size={16} />{:else}<Icon name={needsDownload ? "ui:download" : "nav:create"} size={16} />{/if}
 			{creatingVersion
 				? downloadSummary(createProgress ?? undefined)
 				: loading
 				? t("createInstance.creatingBtn")
-				: t("createInstance.createBtn")}
+				: needsDownload ? t("versionDownloader.downloadBtn") : t("createInstance.createBtn")}
 		</button>
 	</div>
 {/snippet}

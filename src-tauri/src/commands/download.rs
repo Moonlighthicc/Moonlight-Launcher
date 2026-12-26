@@ -18,6 +18,15 @@ const FORGE_PROMOTIONS_URL: &str =
 const NEOFORGE_MAVEN_METADATA_URL: &str =
     "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
 
+#[tauri::command]
+pub async fn download_service_available() -> bool {
+    HTTP.head(MOJANG_MANIFEST_URL)
+        .timeout(std::time::Duration::from_secs(3))
+        .send()
+        .await
+        .is_ok_and(|response| response.status().is_success())
+}
+
 fn manifest_cache_path() -> std::path::PathBuf {
     PathManager::get()
         .cache_subdir("manifests")

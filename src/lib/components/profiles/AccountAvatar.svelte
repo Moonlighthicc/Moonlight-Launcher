@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { avatarSource } from "$lib/state/avatarCache.svelte";
 	interface Props {
 		avatarSvg: string;
 		username: string;
@@ -7,7 +8,7 @@
 	const fallbackSrc = "/images/moonlight-avatar.png";
 	const avatarSrc = $derived(
 		avatarSvg
-			? `data:image/svg+xml,${encodeURIComponent(avatarSvg)}`
+			? avatarSource(avatarSvg)
 			: fallbackSrc,
 	);
 </script>

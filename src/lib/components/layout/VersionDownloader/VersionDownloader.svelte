@@ -495,9 +495,9 @@
 							<ChevronDownIcon size={16} />
 						</summary>
 						<div>
-							<label><input type="checkbox" bind:checked={showStable} />{t("versionDownloader.stableVersions")}</label>
-							<label><input type="checkbox" bind:checked={launcherStore.settings.show_snapshots} onchange={saveTypes} />{t("versionDownloader.snapshots")}</label>
-							<label><input type="checkbox" bind:checked={launcherStore.settings.show_alpha} onchange={saveTypes} />{t("versionDownloader.oldVersions")}</label>
+							<label onmousedown={(e) => { if (e.target === e.currentTarget) e.preventDefault(); }}><input type="checkbox" bind:checked={showStable} />{t("versionDownloader.stableVersions")}</label>
+							<label onmousedown={(e) => { if (e.target === e.currentTarget) e.preventDefault(); }}><input type="checkbox" bind:checked={launcherStore.settings.show_snapshots} onchange={saveTypes} />{t("versionDownloader.snapshots")}</label>
+							<label onmousedown={(e) => { if (e.target === e.currentTarget) e.preventDefault(); }}><input type="checkbox" bind:checked={launcherStore.settings.show_alpha} onchange={saveTypes} />{t("versionDownloader.oldVersions")}</label>
 						</div>
 					</details>
 						{/if}

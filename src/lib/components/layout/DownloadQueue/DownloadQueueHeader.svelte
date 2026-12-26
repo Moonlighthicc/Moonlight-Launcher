@@ -24,7 +24,7 @@
 <button
 	type="button"
 	class="sd-header"
-    title={activeCount > 0 ? t("sidebar.downloading") : doneCount > 0 ? `${doneCount} ${t("sidebar.completed")}` : t("sidebar.noDownloads")}
+    aria-label={t("market.detail.downloads")}
 	class:expanded={open}
 	onclick={ontoggle}
 	aria-expanded={open}

@@ -12,6 +12,7 @@
                 destroyEventListeners,
         } from "$lib/api/launcherService";
         import type { InstanceDto } from "$lib/types/types";
+        import OfflineWarning from "$lib/components/layout/OfflineWarning.svelte";
         import Sidebar from "$lib/components/layout/Sidebar/Sidebar.svelte";
         import SidebarCompact from "$lib/components/layout/Sidebar/SidebarCompact.svelte";
         import SidebarContextMenu from "$lib/components/layout/Sidebar/SidebarContextMenu.svelte";
@@ -1008,7 +1009,9 @@
                         </div>
                 {/each}
 
-                <main class="main-content" data-part="content">
+                <main class="main-content" data-part="content"
+                        style:--dock-space={floating || panelDragOffset !== null ? "0px" : `${geometry.size}px`}
+                        style:transition-duration={resizeStart ? "0s" : `${sidebarTransitionDuration}s`}>
 
 
                         <div class="instance-surface">
@@ -1037,6 +1040,7 @@
                 <ProfileView open={showProfileView} onclose={() => (showProfileView = false)} />
         {/if}
 
+        <OfflineWarning />
         <SidebarContextMenu bind:this={instanceMenu} onedit={editInstance} ondelete={requestDelete} onpin={setMenuPin} />
         <DeleteInstanceModal bind:open={deleteOpen} instanceName={deleteTarget?.name ?? ""} onconfirm={confirmDelete} />
 
@@ -1128,8 +1132,16 @@
         }
 
         .main-content {
+                position: absolute;
+                inset: 0;
                 overflow: clip;
+                transition-property: left, right, top, bottom;
+                transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
         }
+        .dock-left .main-content { left: var(--dock-space); }
+        .dock-right .main-content { right: var(--dock-space); }
+        .dock-top .main-content { top: var(--dock-space); }
+        .dock-bottom .main-content { bottom: var(--dock-space); }
 
         .drag-overlay {
                 position: fixed;

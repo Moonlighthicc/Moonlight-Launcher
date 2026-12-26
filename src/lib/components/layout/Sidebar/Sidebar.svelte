@@ -11,6 +11,7 @@
         import { t } from "$lib/i18n";
 
         import { horizontalWheel } from "$lib/utils/horizontalWheel";
+        import { toolHints } from './toolHints';
         import LibraryActions from "./LibraryActions.svelte";
         import Icon from "$lib/icons/Icon.svelte";
         import DownloadQueue from "../DownloadQueue/DownloadQueue.svelte";
@@ -470,13 +471,13 @@
         </div>
 
         <div class="sidebar-sections" data-part="sidebar-sections">
-                        <div class="tools-group" class:tools-row={horizontal} data-tutorial="tools-group" role="group" aria-label={t("sidebar.tools")}>
+                        <div class="tools-group" class:tools-row={horizontal} use:toolHints data-tutorial="tools-group" role="group" aria-label={t("sidebar.tools")}>
                                 <LibraryActions {createOpen} {horizontal} reversed={align === "end"} {onopencreateinstance} {onopenlibrary} current={!selectedInstance && !profileOpen} />
                                 <div class="hs-dl">
-                                        <DownloadQueue compactProgress={horizontal} popover={horizontal} popoverUp={dock === "bottom"} popoverRight={align === "start"} popoverSide={horizontal ? "none" : dock === "right" ? "left" : "right"} dismissOnOutsideClick={horizontal} />
+                                        <DownloadQueue compactProgress popover popoverUp={dock === "bottom"} popoverRight={align === "start"} popoverSide={horizontal ? "none" : dock === "right" ? "left" : "right"} dismissOnOutsideClick />
                                 </div>
                                 <button type="button" class="rail-settings" aria-expanded={settingsOpen} data-tutorial="settings"
-                                        title={t("sidebar.settings")} aria-label={t("sidebar.settings")} onclick={onopenquickmenu}
+                                        aria-label={t("sidebar.settings")} onclick={onopenquickmenu}
                                         onkeydown={onpanelmovekey}
                                         aria-keyshortcuts={onpanelmovekey ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined}>
                                         <Icon name="nav:settings" size={18} />
@@ -827,7 +828,19 @@
                 width: 100%;
         }
 
-        .sidebar:not(.horizontal) .tools-group { padding: 6px; }
+        .sidebar:not(.horizontal) .tools-group {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 4px calc(5px * var(--ctl, 1));
+                padding: 6px;
+        }
+        .sidebar:not(.horizontal) .tools-group :global(.library-actions) { grid-column: 1 / -1; }
+        .sidebar.mirrored:not(.horizontal) .tools-group :global(.library-actions) { grid-row: 2; }
+        .sidebar:not(.horizontal) .hs-dl :global(.sd-header) {
+                height: 36px;
+                padding: 0;
+                justify-content: center;
+        }
 
         /* ---- Barra acoplada arriba o abajo ---- */
         .sidebar.horizontal {
@@ -1030,12 +1043,12 @@
         }
 
         .horizontal .hs-dl :global(.sd-header:hover) { background: var(--launcher-item-hover); }
-        .horizontal .hs-dl :global(.sd-header-left) { flex: none; }
-        .horizontal .hs-dl :global(.sd-root) { position: relative; border: 0; }
-        .horizontal .hs-dl :global(.sd-count-badge) { position: absolute; top: -4px; right: -4px; }
-        .horizontal .hs-dl :global(.sd-label),
-        .horizontal .hs-dl :global(.sd-chevron),
-        .horizontal .hs-dl :global(.sd-collapsed-progress) { display: none; }
+        .sidebar .hs-dl :global(.sd-header-left) { flex: none; justify-content: center; }
+        .sidebar .hs-dl :global(.sd-root) { position: relative; border: 0; }
+        .sidebar .hs-dl :global(.sd-count-badge) { position: absolute; top: -4px; right: -4px; }
+        .sidebar .hs-dl :global(.sd-label),
+        .sidebar .hs-dl :global(.sd-chevron),
+        .sidebar .hs-dl :global(.sd-collapsed-progress) { display: none; }
 
         .horizontal .user-slot :global(.user-profile) {
                 gap: calc(10px * var(--ctl, 1));

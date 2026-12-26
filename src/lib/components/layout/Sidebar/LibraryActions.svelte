@@ -14,11 +14,11 @@
 
 <div class="actions library-actions" class:compact class:horizontal class:reversed>
     <button type="button" data-tutorial="create-instance" aria-expanded={createOpen} onclick={onopencreateinstance}
-        title={t("sidebar.createInstance")} aria-label={t("sidebar.createInstance")}>
+        aria-label={t("sidebar.createInstance")}>
         <Icon name="nav:create" size={18} />
     </button>
     <button type="button" onclick={onopenlibrary} aria-current={current ? "page" : undefined}
-        title={t("library.title")} aria-label={t("library.title")}>
+        aria-label={t("library.title")}>
         <Icon name="instance:grid" size={18} />
     </button>
 </div>

@@ -132,7 +132,7 @@
 			? ["all", "release", "beta", "alpha"]
 			: ["all", "release", "beta"],
 	);
-	const tabs = ["description", "versions", "gallery"] as const;
+	const tabs = ["description", "gallery"] as const;
 	const controlId = $props.id();
 
 	async function editName() {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { warning, hideWarning } from "$lib/state/offlineWarning.svelte";
 	import ToggleSwitch from "$lib/components/ui/ToggleSwitch.svelte";
 	import { onDestroy } from "svelte";
 	import { slide } from "svelte/transition";
@@ -122,6 +123,13 @@
 {/snippet}
 
 <div class="notification-settings settings-controls">
+	<div class="enable-section">
+		<div class="enable-switch">
+			<ToggleSwitch id="offline-warning" checked={!warning.hidden}
+				onchange={(event) => hideWarning(!event.currentTarget.checked)} />
+			<label for="offline-warning">{t("offlineLaunch.setting")}</label>
+		</div>
+	</div>
 	<div class="enable-section">
 		<div class="enable-switch">
 			<ToggleSwitch

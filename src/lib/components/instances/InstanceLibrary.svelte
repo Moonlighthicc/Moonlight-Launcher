@@ -155,16 +155,16 @@
 						<div class="card-body" class:actions-first={workspaceAppearance.libraryActions === "start"}>
 						{#snippet actions()}
 						<div class="card-actions">
+							<button type="button" class="more" data-no-drag aria-haspopup="menu" title={t("library.actions", { name: instance.name })}
+								aria-label={t("library.actions", { name: instance.name })}
+								onclick={(event) => openMenu(event, event.currentTarget)}
+								oncontextmenu={openMenu}><span aria-hidden="true">⋯</span></button>
 							{#if !running && !starting && !downloading}
 								<button type="button" class="btn-primary quick" data-no-drag aria-label={t("library.quickPlay", { name: instance.name })}
 									onclick={() => { activation.cancel(); void launchFromCard(instance); }} oncontextmenu={openMenu}>
 									<Icon name="ui:play" size={15} /> <span>{t("instanceView.playBtn")}</span>
 								</button>
 							{/if}
-							<button type="button" class="more" data-no-drag aria-haspopup="menu" title={t("library.actions", { name: instance.name })}
-								aria-label={t("library.actions", { name: instance.name })}
-								onclick={(event) => openMenu(event, event.currentTarget)}
-								oncontextmenu={openMenu}><span aria-hidden="true">⋯</span></button>
 						</div>
 						{/snippet}
 						{#if workspaceAppearance.libraryActions === "start"}{@render actions()}{/if}
@@ -231,7 +231,7 @@
 	.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 182px), 1fr)); gap: clamp(10px, 1.6cqi, 18px); }
 	.cards.list { grid-template-columns: minmax(0, 1fr); gap: 5px; }
 	.card { display: flex; flex-direction: column; position: relative; isolation: isolate; overflow: hidden; border: 1px solid var(--border); border-radius: var(--launcher-control-radius); background: var(--launcher-surface); }
-	.card:hover, .card:focus-within { border-color: var(--launcher-hover-border); }
+	.card:hover, .card:focus-within, .more:hover { border-color: var(--launcher-hover-border); }
 	.art { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 1; background: var(--bg-input); }
 	.art :global(.emblem) { width: 35%; max-height: 55%; }
 	.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -250,8 +250,8 @@
 	.card-actions { grid-area: actions; display: flex; justify-content: flex-end; align-items: center; gap: 5px; padding: 7px 9px; border-top: 1px solid var(--border); }
 	.actions-first .card-actions { justify-content: flex-start; }
 	.card-actions button { position: relative; z-index: 2; min-height: 32px; }
-	.more { width: 34px; border: 1px solid var(--border); border-radius: var(--launcher-control-radius); color: var(--text-primary); font-size: 1.12rem; cursor: pointer; }
-	.more:is(:hover, :focus-visible) { background: var(--launcher-selected); border-color: var(--launcher-hover-border); }
+	.more { width: 34px; margin-inline-end: auto; background: transparent; border: 1px solid transparent; border-radius: var(--launcher-control-radius); color: var(--text-primary); font-size: 1.12rem; cursor: pointer; }
+	.more:hover { background: light-dark(rgb(255 255 255 / 50%), rgb(0 0 0 / 50%)); }
 	.quick { min-width: 0; padding: 4px 9px; }
 	.quick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.list .card { flex-direction: row; align-items: stretch; }

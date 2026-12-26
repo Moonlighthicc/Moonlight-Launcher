@@ -23,6 +23,7 @@
         import { flip } from "svelte/animate";
         import type { Component, Snippet } from "svelte";
         import InstanceAvatar from "$lib/components/instances/InstanceAvatar.svelte";
+        import { toolHints } from './toolHints';
         import LibraryActions from "./LibraryActions.svelte";
         import Icon from "$lib/icons/Icon.svelte";
         import AccountSwitchChevron from "./AccountSwitchChevron.svelte";
@@ -496,7 +497,7 @@
         </div>
 
         <div class="sc-sections">
-        <div class="sc-tools" data-tutorial="tools-group">
+        <div class="sc-tools" use:toolHints data-tutorial="tools-group">
                 <LibraryActions {createOpen} compact {horizontal} reversed={align === "end"} {onopencreateinstance} {onopenlibrary} current={!selectedInstance && !profileOpen} />
                 <DownloadQueue
                         popover={true}
@@ -507,7 +508,7 @@
                         compactProgress={true}
                 />
                                 <button type="button" class="rail-settings" aria-expanded={settingsOpen} data-tutorial="settings"
-                                        title={t("sidebar.settings")} aria-label={t("sidebar.settings")} onclick={onopenquickmenu}
+                                        aria-label={t("sidebar.settings")} onclick={onopenquickmenu}
                                         onkeydown={onpanelmovekey}
                                         aria-keyshortcuts={onpanelmovekey ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined}>
                                         <Icon name="nav:settings" size={18} />
@@ -1305,14 +1306,11 @@
         .sidebar-compact:not(.horizontal) .sc-tools {
                 --cell: clamp(24px, calc((var(--sidebar-size, 64px) - 26px) / 2), 36px);
                 grid-template-columns: repeat(2, minmax(0, 1fr));
-                grid-template-rows: repeat(3, var(--cell));
+                grid-template-rows: repeat(2, var(--cell));
                 padding: 6px;
                 border: none;
         }
-        .sidebar-compact:not(.horizontal):not(.floating) .sc-tools :global(.sd-root),
-        .sidebar-compact:not(.horizontal):not(.floating) .rail-settings { grid-column: 1 / -1; }
-        .mirrored:not(.horizontal):not(.floating) .rail-settings { grid-row: 1; }
-        .mirrored:not(.horizontal):not(.floating) .sc-tools :global(.sd-root) { grid-row: 2; }
+
         
         .horizontal .sc-header:not(.pin-target) { display: none; }
         .horizontal .sc-header:not(.pin-target):has(:global(.sidebar-lock)) {
@@ -1345,6 +1343,6 @@
                 align-items: center;
         }
         .floating:not(.horizontal) .rail-settings { height: 100%; }
-        .floating.mirrored:not(.horizontal) .sc-tools :global(.sd-root),
-        .floating.mirrored:not(.horizontal) .rail-settings { grid-row: 1; }
+        .mirrored:not(.horizontal) .sc-tools :global(.sd-root),
+        .mirrored:not(.horizontal) .rail-settings { grid-row: 1; }
 </style>
