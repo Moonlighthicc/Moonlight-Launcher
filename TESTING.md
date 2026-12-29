@@ -74,11 +74,10 @@ hacia `develop` y `main`, y agrupa las validaciones en jobs independientes:
 | --- | --- | --- |
 | Frontend Checks | ubuntu-latest | `bun run lint`, `bun run format:check`, `bun run check`, `bun run test:frontend`, `bun run build` |
 | Rust Format Check | ubuntu-latest | `cargo fmt --all --check` |
-| Rust Checks | ubuntu-latest, windows-latest, macos-latest | `cargo clippy --workspace --locked -- -D warnings`, `cargo test --workspace --locked` (en Windows, `--exclude moonlauncher`) |
-| Nix Hashes | x86_64-linux, aarch64-linux, aarch64-darwin | `nodeModules` y `cargoDeps` del flake |
+| Rust Checks | ubuntu-latest, windows-latest, macos-latest | `cargo clippy --workspace --locked -- -D warnings`, `cargo test --workspace --locked` (en Windows, `--exclude moonlightlauncher`) |
 | CI Status | ubuntu-latest | Falla si cualquier job anterior no terminó en `success` |
 
-En Windows los tests omiten el crate `moonlauncher` (`--exclude moonlauncher`):
+En Windows los tests omiten el crate `moonlightlauncher` (`--exclude moonlightlauncher`):
 el binario de tests de la lib se enlaza sin `RT_MANIFEST`, así que Windows carga
 comctl32 v5 y falla con `0xc0000139` al importar `TaskDialogIndirect`
 ([tauri#13419](https://github.com/tauri-apps/tauri/issues/13419)). Los demás
