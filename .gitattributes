@@ -8,3 +8,9 @@
 *.html -linguist-detectable
 *.cmd -linguist-detectable
 *.ps1 -linguist-detectable
+
+# Include representative frontend and build files in the language summary.
+/src/app.html linguist-detectable
+/src/app.d.ts linguist-detectable
+/src/lib/components/market/MoonlightLogo.svelte linguist-detectable
+/tools/build-frontend.mjs linguist-detectable
