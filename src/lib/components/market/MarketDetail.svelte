@@ -246,6 +246,7 @@
 				(await getCurseForgeFileDownloadUrl(
 					Number(projectId),
 					Number(version.id),
+					version.primaryFileName,
 				)) ?? "";
 		}
 

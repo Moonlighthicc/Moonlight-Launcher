@@ -428,13 +428,7 @@ async fn resolve_curseforge_node(
         })
         .unwrap_or_else(|_| (project_id_string.clone(), None));
 
-    let download_url = if let Some(url) = &file.download_url {
-        Some(url.clone())
-    } else {
-        resolve_curseforge_download_url(mod_id, file.id, &file.file_name)
-            .await
-            .ok()
-    };
+    let download_url = Some(resolve_curseforge_download_url(mod_id, &file).await);
 
     let mut children = Vec::new();
     for sub in &file.dependencies {
@@ -516,13 +510,7 @@ async fn resolve_curseforge_leaf(
             .next()?
     };
 
-    let download_url = if let Some(url) = &file.download_url {
-        Some(url.clone())
-    } else {
-        resolve_curseforge_download_url(mod_id, file.id, &file.file_name)
-            .await
-            .ok()
-    };
+    let download_url = Some(resolve_curseforge_download_url(mod_id, &file).await);
 
     Some(ResolvedDependency {
         project_id: mod_id.to_string(),
@@ -621,21 +609,13 @@ async fn fetch_curseforge_file(file_id: u32) -> Result<CurseForgeFile, String> {
         .ok_or_else(|| format!("CurseForge file {} not found", file_id))
 }
 
-async fn resolve_curseforge_download_url(
-    mod_id: u32,
-    file_id: u32,
-    file_name: &str,
-) -> Result<String, String> {
-    let client = CurseForgeClient::from_settings_or_default();
-    client
-        .get_file_download_url(mod_id, file_id)
+async fn resolve_curseforge_download_url(mod_id: u32, file: &CurseForgeFile) -> String {
+    if let Some(url) = file.download_url.as_ref().filter(|url| !url.trim().is_empty()) {
+        return url.clone();
+    }
+    CurseForgeClient::from_settings_or_default()
+        .resolve_download_url(mod_id, file.id, &file.file_name)
         .await
-        .or_else(|_| {
-            Ok(crate::services::curseforge_api::curseforge_cdn_url(
-                file_id, file_name,
-            ))
-        })
-        .map_err(|e: crate::services::curseforge_api::CurseForgeError| e.to_string())
 }
 
 trait DependencyExt {

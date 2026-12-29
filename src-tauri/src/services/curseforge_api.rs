@@ -725,7 +725,17 @@ impl CurseForgeClient {
         )?)
     }
 
-    pub async fn get_file_download_url(
+    pub async fn resolve_download_url(&self, mod_id: u32, file_id: u32, file_name: &str) -> String {
+        match self.get_file_download_url(mod_id, file_id).await {
+            Ok(url) if !url.trim().is_empty() => url,
+            _ => {
+                tracing::warn!(mod_id, file_id, "No CurseForge download URL, using CDN");
+                curseforge_cdn_url(file_id, file_name)
+            }
+        }
+    }
+
+    async fn get_file_download_url(
         &self,
         mod_id: u32,
         file_id: u32,
@@ -803,22 +813,31 @@ impl CurseForgeClient {
 /// file ID and file name. This is used when the official download-url
 /// endpoint returns 403 or no URL.
 pub fn curseforge_cdn_url(file_id: u32, file_name: &str) -> String {
-    let id_str = file_id.to_string();
-    let (part1, part2) = if id_str.len() > 4 {
-        id_str.split_at(4)
-    } else {
-        (id_str.as_str(), "")
-    };
-    // Remove leading zeros from the second part, matching the CDN path format.
-    let part2 = part2.trim_start_matches('0');
-    let part2 = if part2.is_empty() { "0" } else { part2 };
-    let encoded_name = urlencoding::encode(file_name).replace('+', "%20");
-    if part2 == "0" {
-        format!("https://edge.forgecdn.net/files/{}/{}", part1, encoded_name)
-    } else {
-        format!(
-            "https://edge.forgecdn.net/files/{}/{}/{}",
-            part1, part2, encoded_name
-        )
+    // The final three decimal digits form a numeric directory, including zero.
+    format!(
+        "https://edge.forgecdn.net/files/{}/{}/{}",
+        file_id / 1000,
+        file_id % 1000,
+        urlencoding::encode(file_name)
+    )
+}
+
+#[cfg(test)]
+mod cdn_tests {
+    use super::curseforge_cdn_url;
+
+    #[test]
+    fn curseforge_cdn_url_handles_file_id_boundaries() {
+        for (id, path) in [
+            (9_999_999, "9999/999"),
+            (10_000_000, "10000/0"),
+            (10_000_007, "10000/7"),
+            (10_484_993, "10484/993"),
+        ] {
+            assert_eq!(
+                curseforge_cdn_url(id, "mod +1.jar"),
+                format!("https://edge.forgecdn.net/files/{path}/mod%20%2B1.jar")
+            );
+        }
     }
 }

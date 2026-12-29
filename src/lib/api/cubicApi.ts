@@ -878,7 +878,7 @@ export async function getCurseForgeProjectFiles(
 export async function getCurseForgeFileDownloadUrl(
 	modId: number,
 	fileId: number,
-	fileName?: string,
+	fileName: string,
 ): Promise<string | null> {
 	return (
 		(await invokeWithFallback<string>("get_curseforge_file_download_url", {

@@ -303,19 +303,5 @@ pub async fn get_curseforge_file_download_url(
     file_name: String,
 ) -> Result<String, String> {
     let client = CurseForgeClient::from_settings_or_default();
-    client
-        .get_file_download_url(mod_id, file_id)
-        .await
-        .or_else(|e| {
-            tracing::warn!(
-                mod_id,
-                file_id,
-                file_name = %file_name,
-                error = %e,
-                "CurseForge official download URL failed, falling back to CDN"
-            );
-            Ok(crate::services::curseforge_api::curseforge_cdn_url(
-                file_id, &file_name,
-            ))
-        })
+    Ok(client.resolve_download_url(mod_id, file_id, &file_name).await)
 }
