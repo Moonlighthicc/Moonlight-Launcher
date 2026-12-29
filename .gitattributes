@@ -1,0 +1,11 @@
+# Limit GitHub language statistics to the Rust launcher core.
+*.svelte -linguist-detectable
+*.ts -linguist-detectable
+*.js -linguist-detectable
+*.mjs -linguist-detectable
+*.css -linguist-detectable
+*.scss -linguist-detectable
+*.html -linguist-detectable
+*.nix -linguist-detectable
+*.cmd -linguist-detectable
+*.ps1 -linguist-detectable

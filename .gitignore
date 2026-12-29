@@ -12,3 +12,5 @@ target/
 /docs/
 moonlight-launcher.key
 /$(cygpath -w $HOME/
+
+hs_err_pid*.log
